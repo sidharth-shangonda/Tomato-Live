@@ -350,3 +350,87 @@ it('removes disabled riders from the nearest search even if a recent fix exists'
   expect(await api.offers(s)).toHaveLength(1)
   expect((await api.request('/api/riders/' + r.id + '/offers', r)).status).toBe(401)
 })
+
+it('keeps the nearest rider rule when distances change during a lock wait', async () => {
+  await api.ping(r, { ...near, lat: near.lat + 0.001 })
+  await api.ping(s, { ...near, lat: near.lat + 0.01 })
+  await ready()
+  const block = await db.connect()
+  try {
+    await block.query('begin')
+    await block.query('select id from riders where id=$1 for update', [r.id])
+    const worker = work()
+    let blocked = 0
+    for (let i = 0; i < 80 && !blocked; i++) {
+      await wait(10)
+      blocked = await count(
+        "select count(*)::int n from pg_stat_activity where datname=current_database() and query like 'select issue(%' and wait_event_type='Lock' and state='active'",
+      )
+    }
+    await api.ping(s, near)
+    await block.query('rollback')
+    await worker
+    expect(blocked).toBe(1)
+  } finally {
+    block.release(true)
+  }
+  expect(await api.offers(r)).toEqual([])
+  await db.query('update work set run_at=now()')
+  await work()
+  expect(await api.offers(s)).toHaveLength(1)
+})
+it('keeps the radius strict and switches off surge independently', async () => {
+  await api.ping(r)
+  await db.query('update fixes set pos=ST_Project(pos,5001,0)')
+  await Promise.all([ready(), ready(), ready()])
+  await db.query('update work set misses=8')
+  await processOne(db, { ...env.cfg, surge: false })
+  expect(
+    await count(
+      "select count(*)::int n from work where last_reason='NO_ELIGIBLE' and run_at>now()+interval '10 seconds'",
+    ),
+  ).toBe(1)
+  expect(await api.offers(r)).toHaveLength(0)
+  await db.query('update fixes set pos=ST_Project(pos,2,pi())')
+  await work()
+  expect(await api.offers(r)).toHaveLength(1)
+})
+it('parks recurring database faults without losing the paid order, then resumes safely', async () => {
+  await api.ping(r)
+  const id = await ready()
+  await db.query(
+    "create function simulate_fault() returns trigger language plpgsql as $$ begin raise exception 'simulated worker failure'; end $$; create trigger fail_issue before insert on attempts for each row execute function simulate_fault()",
+  )
+  try {
+    for (let i = 0; i < 6; i++) {
+      await db.query('update work set run_at=now()')
+      await expect(work()).rejects.toThrow('simulated worker failure')
+    }
+    expect(await count('select count(*)::int n from work where parked and faults=6')).toBe(1)
+    expect(await count('select count(*)::int n from offers')).toBe(0)
+    expect(await sweep(db)).toBe(0)
+    expect(await work()).toBe(false)
+  } finally {
+    await db.query('drop trigger fail_issue on attempts; drop function simulate_fault()')
+  }
+  await db.query('update work set parked=false,faults=0,run_at=now() where order_id=$1', [id])
+  await work()
+  expect((await api.offers(r))[0].order_id).toBe(id)
+})
+it('uses the requested three slots under a burst of twelve paid orders and eight consumers', async () => {
+  const {
+    riders: [third],
+  } = await api.seed(1, 3, 0, 0)
+  await api.ping(third)
+  await Promise.all(Array.from({ length: 12 }, ready))
+  for (let pass = 0; pass < 4; pass++) {
+    await db.query("update work set run_at=now() where kind='DISPATCH'")
+    await Promise.all(Array.from({ length: 8 }, work))
+  }
+  const offers = await api.offers(third)
+  expect(offers).toHaveLength(3)
+  await Promise.all(offers.map((o) => api.decide(third, o)))
+  expect(await count("select count(*)::int n from offers where state='ASSIGNED'")).toBe(3)
+  expect(await count("select count(*)::int n from work where kind='DISPATCH'")).toBe(9)
+  expect((await api.ok('/api/riders/' + third.id + '/route', third)).batched).toBe(false)
+})

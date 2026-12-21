@@ -276,3 +276,70 @@ it('closes invalid actor creation before resource allocation', async () => {
   expect(status).toBe(422)
   expect((await api.request('/api/orders/' + randomUUID(), owner)).status).toBe(404)
 })
+
+it('shares route estimates without exposing the other customer, order or stops', async () => {
+  const id = await assign()
+  const second = await api.ready(outsider, store, { ...near, lat: 18.5401 })
+  await work()
+  expect((await api.decide(rider, (await api.offers(rider))[0])).status).toBe(200)
+  const route = await api.ok('/api/riders/' + rider.id + '/route', rider)
+  expect(route.batched).toBe(true)
+  const stream = await openStream(api.base, id)
+  try {
+    const first = await stream.next()
+    const info = await ask(id, 'why is my order delayed')
+    expect(info.facts.eta_at).toBeTruthy()
+    for (const value of [first, info]) {
+      const payload = JSON.stringify(value)
+      expect(payload).not.toContain(second)
+      expect(payload).not.toContain(outsider.id)
+      expect(payload).not.toContain('18.5401')
+      expect(payload).not.toContain('stops')
+    }
+  } finally {
+    stream.abort.abort()
+  }
+})
+it('distinguishes stale and hidden coordinates on reconnect and refreshes on a new ping', async () => {
+  const id = await assign()
+  for (const [age, code] of [
+    [16, 'LOCATION_STALE'],
+    [61, 'RIDER_OFFLINE'],
+  ] as const) {
+    await env.db.query('update fixes set seen_at=clock_timestamp()-make_interval(secs=>$1)', [age])
+    const stream = await openStream(api.base, id)
+    const first = await stream.next()
+    stream.abort.abort()
+    expect(first?.data.freshness.stale).toBe(true)
+    expect(first?.data.facts.eta_at).toBeNull()
+    expect(first?.data.location.lat === null).toBe(age >= 60)
+    expect((await ask(id, 'why is it late')).delay_reason).toBe(code)
+  }
+  await api.ping(rider)
+  expect((await ask(id, 'where')).facts.eta_at).toBeTruthy()
+})
+it('only classifies stage delays after the recorded target has elapsed', async () => {
+  const id = (await api.create(owner, store)).id
+  await api.pay(id)
+  await api.status(id, store, 'ACCEPTED')
+  expect((await ask(id, 'why is my food late')).delay_reason).toBe('UNKNOWN')
+  await env.db.query(
+    "update timeline set occurred_at=now()-interval '21 minutes' where kind='STATUS' and status='ACCEPTED'",
+  )
+  expect((await ask(id, 'why is my food late')).delay_reason).toBe('RESTAURANT_DELAY')
+  await api.status(id, store, 'READY')
+  await api.ping(rider)
+  await work()
+  await api.decide(rider, (await api.offers(rider))[0])
+  await env.db.query(
+    "update offers set issued_at=issued_at-interval '11 minutes',accepted_at=accepted_at-interval '11 minutes',expires_at=expires_at-interval '11 minutes'",
+  )
+  expect((await ask(id, 'why the delay')).delay_reason).toBe('PICKUP_DELAY')
+  await api.status(id, rider, 'PICKED_UP')
+  await env.db.query(
+    "update timeline set occurred_at=now()-interval '31 minutes' where kind='STATUS' and status='PICKED_UP'",
+  )
+  expect((await ask(id, 'why the delay')).delay_reason).toBe('DELIVERY_DELAY')
+  await api.status(id, rider, 'DELIVERED')
+  expect((await ask(id, 'why the delay')).delay_reason).toBe('UNKNOWN')
+})
