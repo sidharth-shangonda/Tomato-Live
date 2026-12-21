@@ -10,6 +10,8 @@ coverage/
 *.pem
 *.key
 *.zip
+*.dump
+*.backup
 # Original research files remain in the local workspace. Shipped docs live in docs/.
 research/
 reports/

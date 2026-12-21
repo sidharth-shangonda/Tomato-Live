@@ -9,6 +9,9 @@ import { token } from '../src/auth/tokens.js'
 import { setTimeout as wait } from 'node:timers/promises'
 import SwaggerParser from '@apidevtools/swagger-parser'
 import { randomUUID } from 'node:crypto'
+import { Ajv } from 'ajv'
+import { createRequire } from 'node:module'
+import { schema } from '../src/contract.js'
 
 let env: Awaited<ReturnType<typeof isolated>>, app: ReturnType<typeof createApi>, backup: typeof app
 let api: Api, other: Api, owner: Identity, store: Identity, rider: Identity, outsider: Identity
@@ -342,4 +345,41 @@ it('only classifies stage delays after the recorded target has elapsed', async (
   expect((await ask(id, 'why the delay')).delay_reason).toBe('DELIVERY_DELAY')
   await api.status(id, rider, 'DELIVERED')
   expect((await ask(id, 'why the delay')).delay_reason).toBe('UNKNOWN')
+})
+
+it('validates real HTTP responses and SSE frames against the published schemas', async () => {
+  const ajv = new Ajv({ allErrors: true }).addKeyword('example')
+  createRequire(import.meta.url)('ajv-formats')(ajv)
+  function matches(name: string, value: unknown) {
+    const validate = ajv.compile(schema(name))
+    const valid = validate(value)
+    expect(valid, name + ' ' + ajv.errorsText(validate.errors)).toBe(true)
+  }
+  matches('SeedResult', await api.seed(2, 3, 2, 2))
+  matches('Health', await api.ok('/health/live'))
+  matches('PingAck', await api.ping(rider))
+  const order = await api.create(owner, store)
+  matches('Order', order)
+  matches('Error', (await api.request('/api/orders/' + order.id, outsider)).body)
+  matches('Acknowledged', await api.pay(order.id))
+  matches('Order', await api.status(order.id, store, 'ACCEPTED'))
+  matches('Order', await api.status(order.id, store, 'READY'))
+  await work()
+  const offers = await api.offers(rider)
+  matches('Offers', { offers })
+  matches('Decision', (await api.decide(rider, offers[0])).body)
+  matches('Order', await api.ok('/api/orders/' + order.id, owner))
+  matches('Answer', await ask(order.id, 'where is my order'))
+  const stream = await openStream(api.base, order.id)
+  try {
+    matches('Snapshot', (await stream.next())?.data)
+  } finally {
+    stream.abort.abort()
+  }
+  await api.ready(outsider, store)
+  await work()
+  await api.decide(rider, (await api.offers(rider))[0])
+  const route = await api.ok('/api/riders/' + rider.id + '/route', rider)
+  expect(route.batched).toBe(true)
+  matches('Route', route)
 })
