@@ -189,12 +189,11 @@ it('serializes two workers contending for the last slot with a real lock barrier
         "select count(*)::int n from pg_stat_activity where datname=current_database() and query like 'select issue(%' and wait_event_type='Lock' and state='active'",
       )
     }
-    await barrier.query('commit')
+    await barrier.query('rollback')
     await jobs
     expect(n).toBe(2)
   } finally {
-    await barrier.query('rollback')
-    barrier.release()
+    barrier.release(true)
   }
   expect(await api.offers(r)).toHaveLength(1)
   expect(await count("select count(*)::int n from work where kind='DISPATCH'")).toBe(1)

@@ -1,4 +1,7 @@
+import { gateway } from './tracking/gateway.js'
+import { support } from './support/routes.js'
 import Fastify from 'fastify'
+import { readdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { config, isMain, type Config } from './config.js'
 import { pool } from './db/pool.js'
@@ -11,7 +14,7 @@ import { Buckets } from './auth/limit.js'
 import { authorize } from './auth/tokens.js'
 import { Registry, Counter, Histogram, Gauge } from 'prom-client'
 
-export function createApi(cfg: Config, logging = false) {
+export function createApi(cfg: Config, logging = false, provider?: typeof fetch) {
   const app = Fastify({
     logger: logging,
     logController: new Fastify.LogController({ disableRequestLogging: true }),
@@ -58,12 +61,21 @@ export function createApi(cfg: Config, logging = false) {
   docs(app)
   orderRoutes(app, db, cfg, buckets)
   riderRoutes(app, db, cfg, buckets)
+  gateway(app, db, cfg, buckets, clients)
+  support(app, db, cfg, buckets, tools, provider)
   app.get('/health/live', async () => ({ ok: true }))
+  const migrations = readdirSync('migrations').filter((name) => /^\d+_.*\.sql$/.test(name))
   app.get('/health/ready', async () => {
-    const { rows } = await db.query(
-      "select 1 from worker_heartbeats where seen_at>now()-interval '10 seconds' limit 1",
-    )
-    if (!rows.length) fail(503, 'WORKER_UNAVAILABLE')
+    const result = await db
+      .query(
+        `select count(*)::int applied, exists(select from worker_heartbeats
+      where seen_at>now()-interval '10 seconds') worker
+      from schema_migrations where name=any($1::text[])`,
+        [migrations],
+      )
+      .catch(() => fail(503, 'DATABASE_UNAVAILABLE'))
+    if (result.rows[0].applied !== migrations.length) fail(503, 'MIGRATION_REQUIRED')
+    if (!result.rows[0].worker) fail(503, 'WORKER_UNAVAILABLE')
     return { ok: true }
   })
   app.get('/metrics', { onRequest: authorize(db, cfg.jwt, 'ADMIN') }, async (_req, reply) => {

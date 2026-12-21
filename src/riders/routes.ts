@@ -64,6 +64,14 @@ export function riderRoutes(app: FastifyInstance, db: pg.Pool, cfg: Config, buck
       '/api/riders/:id/offers/:offerId/' + action,
       { schema: { params: pathIds('id', 'offerId') }, onRequest: [own, check, buckets.limit(12, 60)] },
       async (req) => {
+        if (
+          req.body !== undefined &&
+          (!req.body ||
+            Array.isArray(req.body) ||
+            typeof req.body !== 'object' ||
+            Object.keys(req.body).length)
+        )
+          fail(400, 'INVALID_INPUT')
         const result = await tx(db, async (c) => {
           const id = req.params.offerId
           const {

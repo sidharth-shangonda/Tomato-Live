@@ -85,7 +85,9 @@ export function jsonParser(app: FastifyInstance, secret: string) {
         !verify(bytes, header(req, 'x-signature'), secret)
       )
         fail(401, 'BAD_SIGNATURE_OR_STALE')
-      done(null, parseBody(bytes))
+      const emptyDecision =
+        bytes.length === 0 && req.routeOptions.url?.startsWith('/api/riders/:id/offers/:offerId/')
+      done(null, emptyDecision ? {} : parseBody(bytes))
     } catch (err) {
       done(err as Error, undefined)
     }

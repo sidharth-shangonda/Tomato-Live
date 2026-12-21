@@ -1,10 +1,9 @@
 openapi: 3.0.3
 info:
-  title: Tomato Live · proposed evaluation contract
+  title: Tomato Live
   version: 1.0.0
-  description: Exact brief hooks with proposed schemas where unspecified. JSON in UTF-8. Canonical routes also
-    accept trailing slash. Bearer JWT returned by actor setup. ISO timestamps are UTC. All object bodies reject
-    unknown properties.
+  description: UTF-8 JSON. Use the Bearer JWT for the matching actor. Send timestamps with a time zone. Evaluation
+    actor creation requires EVAL_ENABLED=true. Additional fields on request objects are rejected.
 servers:
 - url: /
 paths:
@@ -14,7 +13,8 @@ paths:
       summary: Create synthetic evaluation actors
       description: Enabled only with EVAL_ENABLED. Create synthetic actors and exactly rider_capacity slots
         per rider in one transaction. Return arrays at the top level. Generate nearby restaurant coordinates
-        and no rider presence until first ping. Repeats create new actors. No admin. Resource budget is deployment-configurable.
+        and no rider presence until first ping. Repeats create new actors. No admin. Up to 5,000 actors and
+        25,000 rider slots per request.
       x-roles:
       - public
       security: []
@@ -903,6 +903,7 @@ paths:
                 - order.version=6
                 - attempt.NO_ELIGIBLE
                 mode: MODEL_TOOLS
+                tool: explain_delay
         '400':
           description: INVALID_INPUT
           content:
@@ -1149,8 +1150,7 @@ paths:
     get:
       operationId: readyHealth
       summary: Check readiness
-      description: Check DB, migration level and recent worker heartbeat. Failing checks respond 503. Read
-        only, no credentials or internal details.
+      description: Checks the migration version and recent worker heartbeat. Returns 503 if either is missing.
       x-roles:
       - public
       security: []
@@ -1193,6 +1193,113 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/riders/{id}/route:
+    get:
+      operationId: readRoute
+      summary: Read the assigned rider’s shared route
+      description: Only the assigned rider may read this route. An empty list means no joint itinerary is available.
+      x-roles:
+      - RIDER
+      security:
+      - bearer: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+              example:
+                batched: false
+                stops: []
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Read Prometheus metrics
+      security:
+      - bearer: []
+      x-roles:
+      - ADMIN
+      responses:
+        '200':
+          description: Aggregate operational metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /docs/openapi.json:
+    get:
+      operationId: openAPI
+      summary: Read this API contract
+      security: []
+      responses:
+        '200':
+          description: OpenAPI document
+          content:
+            application/json:
+              schema:
+                type: object
 components:
   securitySchemes:
     bearer:
@@ -1284,6 +1391,16 @@ components:
           type: integer
           minimum: 1
           maximum: 2147483647
+        payment_status:
+          type: string
+          enum:
+          - PENDING
+          - PAID
+          - REFUND_REVIEW
+        rider_id:
+          type: string
+          format: uuid
+          nullable: true
       required:
       - id
       - status
@@ -1599,6 +1716,12 @@ components:
           enum:
           - MODEL_TOOLS
           - FALLBACK
+          - LOCAL_TOOLS
+        tool:
+          type: string
+          enum:
+          - locate_order
+          - explain_delay
       required:
       - answer
       - facts
@@ -1606,6 +1729,7 @@ components:
       - freshness
       - evidence
       - mode
+      - tool
     Snapshot:
       type: object
       additionalProperties: false
@@ -1658,3 +1782,42 @@ components:
           type: boolean
       required:
       - ok
+    Stop:
+      type: object
+      additionalProperties: false
+      required:
+      - order_id
+      - kind
+      - lat
+      - lng
+      properties:
+        order_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - PICKUP
+          - DROP
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+    Route:
+      type: object
+      additionalProperties: false
+      required:
+      - batched
+      - stops
+      properties:
+        batched:
+          type: boolean
+        stops:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/Stop'
