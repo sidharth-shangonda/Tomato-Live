@@ -19,9 +19,19 @@ SELECT o.id FROM orders o LEFT JOIN offers f ON f.order_id=o.id AND f.slot_no IS
  OR (w.order_id IS NOT NULL AND (o.status<>'READY' OR w.generation<>o.generation
     OR f.state='ASSIGNED' OR w.parked));
 -- Detect historical overlaps with half-open intervals. Zero-duration intervals are empty.
-SELECT a.id,b.id FROM offers a JOIN offers b ON a.id<b.id AND
- (a.order_id=b.order_id OR (a.rider_id=b.rider_id AND a.original_slot=b.original_slot))
- AND tstzrange(a.issued_at,a.ended_at,'[)') && tstzrange(b.issued_at,b.ended_at,'[)');
+WITH spans AS (
+ SELECT id,order_id,rider_id,original_slot,issued_at,
+        coalesce(ended_at,'infinity'::timestamptz) until_at
+ FROM offers WHERE ended_at IS NULL OR ended_at>issued_at
+), previous AS (
+ SELECT id,issued_at,
+   max(until_at) OVER (PARTITION BY order_id ORDER BY issued_at,id
+     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS order_until,
+   max(until_at) OVER (PARTITION BY rider_id,original_slot ORDER BY issued_at,id
+     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS slot_until
+ FROM spans
+)
+SELECT id FROM previous WHERE issued_at<order_until OR issued_at<slot_until;
 WITH h AS (
  SELECT order_id,version,status,lag(status) OVER (PARTITION BY order_id ORDER BY version) prev
  FROM timeline WHERE kind='STATUS')
