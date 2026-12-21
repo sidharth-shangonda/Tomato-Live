@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.16"
+    "node": "^22.16.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
     "build": "tsc",
@@ -16,15 +16,17 @@
     "test": "vitest run",
     "simulate": "node dist/simulator/run.js",
     "audit": "node dist/src/db/audit.js",
-    "format": "prettier --write src tests simulator"
+    "format": "prettier --write src tests simulator",
+    "smoke": "node dist/simulator/smoke.js",
+    "setup:compose": "node scripts/setup.mjs"
   },
   "dependencies": {
+    "@prometheus-io/client": "0.16.1",
     "dotenv": "17.4.2",
     "fastify": "5.12.10",
     "jose": "6.3.1",
     "jsonc-parser": "3.3.1",
     "pg": "8.23.1",
-    "prom-client": "15.1.3",
     "swagger-ui-dist": "5.36.0",
     "yaml": "2.9.1"
   },

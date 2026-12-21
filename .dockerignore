@@ -1,0 +1,16 @@
+**
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.json
+!vitest.config.ts
+!migrations/
+!migrations/*.sql
+!src/
+!src/**
+!docs/
+!docs/openapi.yaml
+!tests/
+!tests/**
+!simulator/
+!simulator/**

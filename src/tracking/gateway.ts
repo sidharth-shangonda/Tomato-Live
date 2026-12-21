@@ -1,6 +1,6 @@
 import type pg from 'pg'
 import type { FastifyInstance } from 'fastify'
-import type { Gauge } from 'prom-client'
+import type { Gauge } from '@prometheus-io/client'
 import { authorize } from '../auth/tokens.js'
 import type { Buckets } from '../auth/limit.js'
 import type { Config } from '../config.js'

@@ -12,7 +12,7 @@ import { orderRoutes } from './orders/routes.js'
 import { riderRoutes } from './riders/routes.js'
 import { Buckets } from './auth/limit.js'
 import { authorize } from './auth/tokens.js'
-import { Registry, Counter, Histogram, Gauge } from 'prom-client'
+import { Registry, Counter, Histogram, Gauge } from '@prometheus-io/client'
 
 export function createApi(cfg: Config, logging = false, provider?: typeof fetch) {
   const app = Fastify({

@@ -1,6 +1,6 @@
 import type pg from 'pg'
 import type { FastifyInstance } from 'fastify'
-import type { Counter } from 'prom-client'
+import type { Counter } from '@prometheus-io/client'
 import type { Config } from '../config.js'
 import { schema } from '../contract.js'
 import { authorize } from '../auth/tokens.js'
@@ -85,7 +85,7 @@ export function support(
   db: pg.Pool,
   cfg: Config,
   limits: Buckets,
-  metrics: Counter,
+  metrics: Counter<'mode' | 'reason'>,
   provider?: typeof fetch,
 ) {
   const select = selector(cfg, provider)

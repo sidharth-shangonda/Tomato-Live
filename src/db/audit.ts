@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import type pg from 'pg'
 import { isMain, required } from '../config.js'
 import { pool } from './pool.js'
+const sql = readFileSync('src/db/audit.sql', 'utf8')
 const labels = [
   'order_overlap',
   'slot_overlap',
@@ -19,7 +20,6 @@ const labels = [
 export async function audit(db: pg.Pool) {
   const c = await db.connect()
   try {
-    const sql = readFileSync('src/db/audit.sql', 'utf8')
     const results = (await c.query(sql)) as unknown as pg.QueryResult[]
     const selects = results.filter((r) => r.command === 'SELECT')
     if (selects.length !== labels.length) throw Error('Audit result count mismatch')
