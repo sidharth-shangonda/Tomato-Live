@@ -23,6 +23,22 @@ export function header(req: FastifyRequest, name: string) {
   const physical = req.raw.headersDistinct?.[name] ?? [req.headers[name]]
   return physical.length === 1 && typeof physical[0] === 'string' ? physical[0] : undefined
 }
+const integerFields = new Set([
+  'total',
+  'amount',
+  'riders',
+  'customers',
+  'restaurants',
+  'rider_capacity',
+])
+// JSON numbers arrive as doubles. Inspect the original decimal before accepting an integer
+// so that a fractional amount cannot round to the order total. Exact exponents are valid.
+function integral(raw: string) {
+  const [coefficient, exponent = '0'] = raw.split(/[eE]/)
+  const [whole, fraction = ''] = coefficient.split('.')
+  const places = fraction.length - Number(exponent)
+  return places <= 0 || !/[1-9]/.test((whole + fraction).slice(-places))
+}
 export function parseBody(bytes: Buffer) {
   let input: string
   try {
@@ -57,8 +73,14 @@ export function parseBody(bytes: Buffer) {
           fail(400, 'INVALID_PROPERTY')
         keys.add(name)
       },
-      onLiteralValue(value) {
-        if (typeof value === 'string' && value.includes('\u0000')) fail(400, 'INVALID_INPUT')
+      onLiteralValue(value, offset, length, _line, _column, path) {
+        if (typeof value === 'string' && /[\u0000\uD800-\uDFFF]/u.test(value)) fail(400, 'INVALID_INPUT')
+        if (
+          typeof value === 'number' &&
+          integerFields.has(String(path().at(-1))) &&
+          (!Number.isSafeInteger(value) || !integral(input.slice(offset, offset + length)))
+        )
+          fail(400, 'INVALID_INPUT')
       },
       onError() {
         fail(400, 'INVALID_JSON')

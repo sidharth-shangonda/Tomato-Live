@@ -19,6 +19,24 @@ export function createApi(cfg: Config, logging = false, provider?: typeof fetch)
     logger: logging,
     logController: new Fastify.LogController({ disableRequestLogging: true }),
     genReqId: () => randomUUID(),
+    // Routing can fail before Fastify runs onRequest or the normal error handler.
+    frameworkErrors(error, req, reply) {
+      const invalid = ['FST_ERR_BAD_URL', 'FST_ERR_MAX_PARAM_LENGTH'].includes(error.code)
+      reply.raw.writeHead(invalid ? 400 : 500, {
+        'x-request-id': req.id,
+        'cache-control': 'no-store',
+        'content-type': 'application/json; charset=utf-8',
+      })
+      reply.raw.end(
+        JSON.stringify({
+          error: {
+            code: invalid ? 'INVALID_INPUT' : 'INTERNAL',
+            message: invalid ? 'invalid input' : 'internal',
+            request_id: req.id,
+          },
+        }),
+      )
+    },
     bodyLimit: 32768,
     routerOptions: { ignoreTrailingSlash: true },
     requestTimeout: 15000,

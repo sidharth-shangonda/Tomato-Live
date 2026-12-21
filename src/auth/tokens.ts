@@ -23,7 +23,10 @@ export async function token(key: Uint8Array, id: string, role: Role, ttl = 86400
 }
 export function authorize(db: DB, key: Uint8Array, ...roles: Role[]) {
   return async (req: FastifyRequest) => {
-    const value = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_.-]+)$/i)?.[1]
+    const header = req.headers.authorization
+    if (typeof header !== 'string' || (req.raw.headersDistinct?.authorization?.length ?? 1) !== 1)
+      fail(401, 'UNAUTHENTICATED')
+    const value = header.match(/^Bearer ([A-Za-z0-9_.-]+)$/i)?.[1]
     if (!value) fail(401, 'UNAUTHENTICATED')
     const claims = await jwtVerify(value, key, {
       issuer,
@@ -33,7 +36,12 @@ export function authorize(db: DB, key: Uint8Array, ...roles: Role[]) {
       requiredClaims: ['sub', 'exp', 'role'],
     }).catch(() => fail(401, 'UNAUTHENTICATED'))
     const { sub, role, exp } = claims.payload
-    if (!sub || !exp || typeof role !== 'string' || !/^[a-f0-9-]{36}$/i.test(sub))
+    if (
+      typeof sub !== 'string' ||
+      !exp ||
+      typeof role !== 'string' ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(sub)
+    )
       fail(401, 'UNAUTHENTICATED')
     const { rows } = await db.query('select id,role from actors where id=$1 and enabled', [sub])
     if (rows[0]?.role !== role) fail(401, 'UNAUTHENTICATED')

@@ -13,7 +13,9 @@ export const pathIds = (...names: string[]) => ({
   type: 'object',
   required: names,
   additionalProperties: false,
-  properties: Object.fromEntries(names.map((n) => [n, { type: 'string', format: 'uuid' }])),
+  properties: Object.fromEntries(
+    names.map((n) => [n, { type: 'string', format: 'uuid', maxLength: 36 }]),
+  ),
 })
 export function docs(app: FastifyInstance) {
   const resolve = createRequire(import.meta.url).resolve
