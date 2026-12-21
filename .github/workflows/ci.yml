@@ -35,6 +35,9 @@ jobs:
       - name: Check transactions, roles, dispatch, tracking and support
         run: |
           docker compose --env-file .env.compose run --rm verify npm test
+      - name: Verify the evaluation hooks and real 30-second reassignment over HTTP
+        run: |
+          docker compose --env-file .env.compose exec -T api npm run evaluate
           docker compose --env-file .env.compose exec -T api npm run smoke
           docker compose --env-file .env.compose exec -T api npm run audit
       - name: Run a short simulation against an isolated PostGIS schema

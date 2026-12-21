@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "actors": {
+    "riders": 100,
+    "restaurants": 10,
+    "customers": 200
+  },
+  "active_riders": 2,
+  "json_requests": 75,
+  "first_offer_observed_ms": 206,
+  "replacement_offer_observed_ms": 30418,
+  "original_present_at_25s": true,
+  "stale_accept_http": 409,
+  "concurrent_accepts": 8,
+  "payment_event_posts": 5,
+  "sse_location_change": true,
+  "terminal_stream_closed": true,
+  "support": "LOCAL_TOOLS",
+  "final_status": "DELIVERED"
+}

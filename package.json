@@ -19,7 +19,8 @@
     "format": "prettier --write src tests simulator",
     "smoke": "node dist/simulator/smoke.js",
     "setup:compose": "node scripts/setup.mjs",
-    "dev": "npm run build && npm run migrate && node scripts/dev.mjs"
+    "dev": "npm run build && npm run migrate && node scripts/dev.mjs",
+    "evaluate": "node dist/simulator/evaluate.js"
   },
   "dependencies": {
     "@prometheus-io/client": "0.16.1",
