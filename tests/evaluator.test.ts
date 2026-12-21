@@ -306,3 +306,36 @@ it('bounds simultaneous SSE subscriptions per customer and releases the quota on
     open.forEach((x) => x.close())
   }
 })
+
+it('detects an order status written without the corresponding timeline event', async () => {
+  const { id } = await order()
+  await api.pay(id)
+  await env.db.query("update orders set status='ACCEPTED' where id=$1", [id])
+  try {
+    expect((await audit(env.db)).status_history).toBe(1)
+  } finally {
+    await env.db.query('truncate actors cascade')
+  }
+})
+it('checks a delivered order retains a matching completion record', async () => {
+  const id = await assigned()
+  await api.status(id, rider, 'PICKED_UP')
+  await api.status(id, rider, 'DELIVERED')
+  await env.db.query("update offers set state='CANCELLED' where order_id=$1", [id])
+  try {
+    expect((await audit(env.db)).delivery_proof).toBe(1)
+  } finally {
+    await env.db.query('truncate actors cascade')
+  }
+})
+it('detects a cancelled order still marked paid after a partial refund update', async () => {
+  const { id } = await order()
+  await api.pay(id)
+  await api.status(id, customer, 'CANCELLED')
+  await env.db.query("update payments set state='PAID' where order_id=$1", [id])
+  try {
+    expect((await audit(env.db)).refund_state).toBe(1)
+  } finally {
+    await env.db.query('truncate actors cascade')
+  }
+})

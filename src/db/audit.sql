@@ -37,4 +37,13 @@ SELECT o.id FROM orders o LEFT JOIN timeline h ON o.id=h.order_id GROUP BY o.id
  HAVING count(h.version)<>o.version OR max(h.version)<>o.version;
 SELECT o.id FROM orders o LEFT JOIN creation_keys k ON k.order_id=o.id WHERE k.order_id IS NULL;
 SELECT order_id FROM offers WHERE accepted_at IS NOT NULL GROUP BY order_id HAVING count(*)>1;
+-- Application-level invariants that individual foreign keys cannot enforce.
+SELECT o.id FROM orders o LEFT JOIN LATERAL (
+ SELECT status FROM timeline t WHERE t.order_id=o.id AND t.kind='STATUS' ORDER BY version DESC LIMIT 1
+) latest ON true WHERE o.status IS DISTINCT FROM latest.status;
+SELECT o.id FROM orders o LEFT JOIN offers f ON f.order_id=o.id AND f.generation=o.generation
+ WHERE (o.status='DELIVERED' AND f.state IS DISTINCT FROM 'DONE')
+    OR (f.state='DONE' AND o.status<>'DELIVERED');
+SELECT o.id FROM orders o JOIN payments p ON p.order_id=o.id
+ WHERE (o.status='CANCELLED') IS DISTINCT FROM (p.state='REFUND_REVIEW');
 COMMIT;

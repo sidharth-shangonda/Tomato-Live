@@ -39,6 +39,8 @@ function stats(data: number[]) {
 const { db, cfg, dispose, name } = await isolated('BENCH_DATABASE_URL')
 const app = createApi(cfg)
 const workers: ChildProcess[] = []
+const observed = new Set<string>(),
+  terminals = new Set<string>()
 const events: number[] = [],
   latencies: number[] = [],
   queueLag: number[] = []
@@ -119,6 +121,12 @@ async function observe(api: Api, actor: Identity, id: string) {
         if (!data) continue
         const event = JSON.parse(data.slice(6))
         if (event.facts.order_id !== id) throw Error('Foreign stream event')
+        if (frame.includes('event: snapshot')) observed.add(id)
+        if (event.facts.phase === 'TERMINAL') {
+          if (event.location.lat !== null || event.location.lng !== null || event.facts.eta_at !== null)
+            throw Error('Exposed terminal location or ETA')
+          terminals.add(id)
+        }
         if (frame.includes('event: location') && event.freshness.last_ping_at)
           events.push(Date.now() - Date.parse(event.freshness.last_ping_at))
       }
@@ -327,8 +335,11 @@ try {
     const usage = process.cpuUsage(cpu)
     for (const timer of timers) clearTimeout(timer)
     while (pending.size) await Promise.all([...pending])
+    if (moving) await Promise.race([Promise.all(sockets), wait(2500, undefined, { ref: false })])
     streams.abort()
     await Promise.all(sockets)
+    if (observed.size !== Math.min(orders, 12)) errors.push('Missing tracking snapshot')
+    if (moving && terminals.size !== observed.size) errors.push('Missing terminal tracking update')
     final = await snapshot()
     const violations = await audit(db)
     const times = await db.query(`select extract(epoch from min(f.issued_at)-o.ready_at)*1000 as issue,
@@ -340,6 +351,9 @@ try {
       (mode !== 'faults' || (crashes === 1 && final.expired >= ignored)) &&
       Object.values(violations).every((n) => n === 0) &&
       final.total === orders &&
+      final.cancelled === (mode === 'faults' ? Math.ceil(orders / 17) : 0) &&
+      final.ever_assigned === (moving ? orders - final.cancelled : Math.min(orders, 2 * riders)) &&
+      final.ever_assigned === owners.size &&
       final.payments === orders &&
       !final.parked &&
       (moving
@@ -382,6 +396,8 @@ try {
       ready_to_accept_ms: stats(
         times.rows.filter((x) => x.assign !== null).map((x) => Number(x.assign)),
       ),
+      sse_snapshots: observed.size,
+      sse_terminals: terminals.size,
       sse_location_ms: stats(events),
       sampled_queue_lag_ms: stats(queueLag),
       api_and_simulator_peak_rss_bytes: maxRSS,

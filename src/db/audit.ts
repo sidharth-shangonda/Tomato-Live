@@ -16,6 +16,9 @@ const labels = [
   'missing_history',
   'missing_key',
   'duplicate_assignment',
+  'status_history',
+  'delivery_proof',
+  'refund_state',
 ]
 export async function audit(db: pg.Pool) {
   const c = await db.connect()
