@@ -13,6 +13,7 @@ The [README](README.md) tracks feature coverage, the [architecture guide](docs/a
 | 5 · Simulation | Moving riders, saturation, deliberate failures and two audit checkpoints | [6a2cc50](https://github.com/sidharth-shangonda/Tomato-Live/commit/6a2cc50) |
 | 6 · Packaging | Docker runtime, Compose, native start command, operational smoke test and GitHub Actions | [845745d](https://github.com/sidharth-shangonda/Tomato-Live/commit/845745d) · [f1cf792](https://github.com/sidharth-shangonda/Tomato-Live/commit/f1cf792) |
 | 7 · Regression coverage | Eight concurrent workers, geographic re-ranking, incident recovery, shared-route privacy and response schema checks | [ab8e8de](https://github.com/sidharth-shangonda/Tomato-Live/commit/ab8e8de) · [0811538](https://github.com/sidharth-shangonda/Tomato-Live/commit/0811538) |
+| 8 · Evaluator audit | Regression fixes, real-clock reassignment, 15 consistency checks and a 50,000-interval history fixture | [Audit results](docs/validation.md) · [HTTP client](simulator/evaluate.ts) |
 
 ## Before public evaluation
 

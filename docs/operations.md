@@ -45,7 +45,7 @@ docker compose --env-file .env.compose exec -T -e SMOKE_BASE_URL="https://$DOMAI
 docker compose --env-file .env.compose exec -T api npm run audit
 ```
 
-The smoke script writes a synthetic receipt and calls the configured support provider. Only point it at an authorized test environment. A successful run over HTTPS checks that the proxy flushes SSE events. Verify DNS, certificate renewal, firewall rules, free disk space, backup status and uptime throughout the evaluation period. The public GitHub repository and its runners do not provide persistent API hosting.
+The separate `npm run evaluate` command exercises an actual offer timeout using the same base URL and secret. Run it on a fresh evaluation instance with no other active riders near the sample location. The smoke script writes a synthetic receipt and calls the configured support provider. Only point it at an authorized test environment. A successful run over HTTPS checks that the proxy flushes SSE events. Verify DNS, certificate renewal, firewall rules, free disk space, backup status and uptime throughout the evaluation period. The public GitHub repository and its runners do not provide persistent API hosting.
 
 ## Settings
 

@@ -8,7 +8,7 @@ A delivery backend for one city. Restaurants mark paid orders ready, workers res
 
 ## Implementation progress
 
-**59 tests pass locally.** All seven mandatory areas, the three evaluation hooks and three bonus features are implemented. The [CI badge](https://github.com/sidharth-shangonda/Tomato-Live/actions/workflows/ci.yml) tracks the latest container build, real PostGIS tests, delivery smoke test and short simulation.
+All seven mandatory areas, the three evaluation hooks and three bonus features are implemented. The [CI badge](https://github.com/sidharth-shangonda/Tomato-Live/actions/workflows/ci.yml) tracks the latest container build, real PostGIS tests, delivery smoke test, real offer timeout and short simulation.
 
 | Area | What works | Evidence |
 |---|---|---|
@@ -24,6 +24,22 @@ A delivery backend for one city. Restaurants mark paid orders ready, workers res
 | Operations | Reproducible Docker build, migrations, health checks, protected metrics and a tested local restore. | [Compose](compose.yaml) · [GitHub Actions](.github/workflows/ci.yml) · [Runbook](docs/operations.md) |
 
 **Deployment status** — The API runs locally and in temporary CI environments. The [selected DigitalOcean deployment](docs/operations.md#hosting-decision) is prepared and remains unprovisioned. The optional hosted model adapter has been tested with simulated provider responses. The local classifier and order tools run without an external key.
+
+## Evaluator audit · 22 December 2026
+
+The original 59 tests passed before the review. The expanded suite has **78 passing tests**, including regression cases that failed before the fixes. An independent [HTTP client](simulator/evaluate.ts) exercises the published contract without database access, mocked requests or clock adjustments. These are project tests, separate from the competition’s private evaluator.
+
+| What the review found | Fix and verification |
+|---|---|
+| Malformed identifiers and timestamps could return 500. Router errors could omit the request ID. | Validate inputs before database access, reject ambiguous authorization and keep a consistent error body. [API checks](tests/evaluator.test.ts) |
+| Floating-point conversion could round a fractional payment to an order’s exact total. | Check decimal precision on the signed bytes. Reject malformed Unicode and preserve exact integer exponents. [Payment parser](src/orders/payments.ts) |
+| A replayed GPS ID could replace a newer fix. A rider moving into range could miss the next dispatch opportunity. | Remember 256 accepted ping IDs per rider and wake nearby waiting orders on movement. [Migration](migrations/006_fix_replays_and_supply.sql) |
+| Delayed GPS could appear fresh. Support could imply movement without recent evidence. | Use both observation and receipt time for freshness. Return verified locations, withhold stale estimates and limit open SSE streams to eight per customer per API instance. [Tracking](src/tracking/) · [Support](src/support/) |
+| The previous audit could miss mismatched history, missing delivery proof and unreconciled cancellations. | Check all three explicitly. Require observed SSE snapshots and terminal updates in simulations that complete deliveries. [Audit SQL](src/db/audit.sql) · [Simulator](simulator/run.ts) |
+
+**Real-time expiry check.** The [recorded HTTP run](docs/benchmarks/evaluator.json) created 100 riders, 10 restaurants and 200 customers. Two riders went online. The nearest rider’s offer appeared after 206 ms and was still available at 25 seconds. The second rider’s offer appeared after 30.418 seconds. The original accept returned 409. Eight concurrent accepts on the replacement led to one assigned rider and a delivered order. The client also verified five submissions of one payment event, order ownership, a GPS change, ETA updates and stream closure.
+
+Run `npm run evaluate` against a running, isolated evaluation instance after building. It creates synthetic data and takes at least 30 seconds. The [audit record](docs/validation.md) explains the workloads, results and remaining limits.
 
 ## System architecture
 
@@ -96,16 +112,16 @@ The [design notes](docs/architecture.md) explain the data model, race scenarios,
 
 ## Measured behavior
 
-These local runs used **100 riders with two slots each** and two worker processes. The 12 database checks returned zero violations both at the admission cutoff and after the drain in every run.
+These local runs used **100 riders with two slots each** and two worker processes. The 15 database checks returned zero violations both at the admission cutoff and after the drain in every run.
 
 | Scenario | At the admission cutoff | Final result | p95 READY to first offer |
 |---|---|---|---:|
-| [200 orders in 60 s](docs/benchmarks/standard.json) | 178 delivered, 20 active, 2 held | 200 delivered in 66.966 s | 81.06 ms |
-| [300 orders in 120 s](docs/benchmarks/moving.json) | All 300 assigned, 284 delivered | 300 delivered in 126.674 s | 77.52 ms |
-| [300 orders with no deliveries](docs/benchmarks/saturation.json) | 200 active, 100 waiting | All 200 slots occupied, 100 safely queued | 77.48 ms |
-| [200 orders with failures](docs/benchmarks/faults.json) | 161 delivered, 12 cancelled, 27 in progress | 188 delivered, 12 cancelled, 24 expired offers | 71.38 ms |
+| [200 orders in 60 s](docs/benchmarks/standard.json) | 178 delivered, 20 active, 2 held | 200 delivered in 66.961 s | 78.47 ms |
+| [300 orders in 120 s](docs/benchmarks/moving.json) | All 300 assigned, 284 delivered | 300 delivered in 126.698 s | 78.68 ms |
+| [300 orders with no deliveries](docs/benchmarks/saturation.json) | 200 active, 100 waiting | All 200 slots occupied, 100 safely queued | 78.34 ms |
+| [200 orders with failures](docs/benchmarks/faults.json) | 161 delivered, 12 cancelled, 27 in progress | 188 delivered, 12 cancelled, 24 expired offers | 82.99 ms |
 
-The simulator accelerates deliveries. Offer latency includes only orders that received an offer. [Validation notes](docs/validation.md) cover the methodology, counts, failure injection and limits of these measurements.
+The fault run included two confirmed `RIDER_OFFLINE` rejections and zero unexpected errors. The simulator accelerates deliveries. Offer latency includes only orders that received an offer. [Validation notes](docs/validation.md) cover the methodology, counts, failure injection and limits of these measurements.
 
 ## Run the evaluator locally
 
@@ -117,6 +133,7 @@ cd Tomato-Live
 npm run setup:compose
 docker compose --env-file .env.compose up --build --wait --scale worker=2 api worker
 curl -fsS http://127.0.0.1:3000/health/ready
+docker compose --env-file .env.compose exec -T api npm run evaluate
 docker compose --env-file .env.compose exec -T api npm run smoke
 ```
 
@@ -169,7 +186,7 @@ curl -fsS http://127.0.0.1:3000/api/eval/actors \
 | `POST /api/riders/:id/offers/:offerId/accept` | Offered rider | Empty POST. The optional `/decline` action releases the reservation immediately. |
 | `GET /api/orders/:id` | Owner, owning restaurant, assigned rider or admin | Returns `id`, `status`, `total`, `payment_status` and nullable `rider_id`. |
 | `GET /api/orders/:id/track` | Customer owner | Bearer-authenticated SSE. Use streaming fetch or `curl -N` with the header. |
-| `POST /api/support/ask` | Customer owner | `{"order_id":"<uuid>","question":"Why is my food late?"}` returns evidence, status, ETA, freshness, tool and reason. |
+| `POST /api/support/ask` | Customer owner | `{"order_id":"<uuid>","question":"Why is my food late?"}` returns evidence, status, fresh rider location when available, ETA, freshness, tool and reason. |
 | `GET /api/riders/:id/route` | Same rider | Returns `batched` and ordered `stops` for a feasible pair. |
 | `POST /api/orders/:id/status` | Assigned rider | `{"status":"PICKED_UP"}` then `{"status":"DELIVERED"}`. The slot is released on delivery. |
 
@@ -220,4 +237,4 @@ Tests and simulations start their own HTTP listeners. They require dedicated dat
 
 **What if the rider accepts late?** The database samples its clock after blocking reads. Acceptance requires a current offer, a fresh rider and a time strictly before the 30-second deadline. Expiry releases the slot, enqueues the order again and excludes the previous rider for 60 seconds. A late caller gets 409 even if the expiry worker is delayed.
 
-**How do GPS writes scale?** A conditional upsert retains a single current fix per rider. A GiST index narrows the radius search. One hundred riders pinging every five seconds average 20 updates per second with bursts of 100. The 60-second offline boundary is part of candidate selection. Notifications accelerate updates and polling recovers missed hints. [Tracking implementation](src/tracking/gateway.ts) · [Worker](src/worker.ts)
+**How do GPS writes scale?** A conditional upsert retains a single current fix per rider and a bounded replay history. A GiST index narrows the radius search. One hundred riders pinging every five seconds average 20 updates per second with bursts of 100. The 60-second offline boundary is part of candidate selection. Notifications accelerate updates and polling recovers missed hints. [Tracking implementation](src/tracking/gateway.ts) · [Worker](src/worker.ts)
