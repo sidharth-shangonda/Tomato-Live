@@ -104,9 +104,9 @@ it('verifies the signed bytes before decoding JSON, timestamps, type, amount and
     api.request('/api/payments/webhook', undefined, body, { 'X-Signature': sig })
   expect((await post(raw.trim(), signature(raw, api.secret))).status).toBe(401)
   expect((await post(raw, signature(raw, api.secret, 1))).status).toBe(401)
-  expect((await post(raw.replace('500', '501'))).status).toBe(422)
+  expect((await post(raw.replace('"amount": 500', '"amount": 501'))).status).toBe(422)
   expect((await post(raw.replace('payment.succeeded', 'other'))).status).toBe(422)
-  expect((await post(raw.replace('500', '500,"amount":500'))).status).toBe(400)
+  expect((await post(raw.replace('"amount": 500', '"amount": 500,"amount":500'))).status).toBe(400)
   expect((await post(raw)).status).toBe(200)
 })
 it('keeps late payments in refund review under both cancellation interleavings', async () => {
