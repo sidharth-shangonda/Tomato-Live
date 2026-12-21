@@ -1,0 +1,1660 @@
+openapi: 3.0.3
+info:
+  title: Tomato Live · proposed evaluation contract
+  version: 1.0.0
+  description: Exact brief hooks with proposed schemas where unspecified. JSON in UTF-8. Canonical routes also
+    accept trailing slash. Bearer JWT returned by actor setup. ISO timestamps are UTC. All object bodies reject
+    unknown properties.
+servers:
+- url: /
+paths:
+  /api/eval/actors:
+    post:
+      operationId: seedActors
+      summary: Create synthetic evaluation actors
+      description: Enabled only with EVAL_ENABLED. Create synthetic actors and exactly rider_capacity slots
+        per rider in one transaction. Return arrays at the top level. Generate nearby restaurant coordinates
+        and no rider presence until first ping. Repeats create new actors. No admin. Resource budget is deployment-configurable.
+      x-roles:
+      - public
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Actors'
+            examples:
+              brief:
+                value:
+                  riders: 100
+                  restaurants: 10
+                  customers: 200
+                  near: &id001
+                    lat: 18.5204
+                    lng: 73.8567
+                  rider_capacity: 2
+              small:
+                value:
+                  riders: 1
+                  restaurants: 1
+                  customers: 1
+                  near: *id001
+                  rider_capacity: 2
+      responses:
+        '200':
+          description: Example for the small request. Return one entry per requested actor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeedResult'
+              example:
+                riders:
+                - id: 06fbdb40-f487-48ee-89a2-e5c93d521d31
+                  token: synthetic-rider-jwt
+                  capacity: 2
+                restaurants:
+                - id: de427a73-9887-413f-888d-20ecabb0bc6a
+                  token: synthetic-restaurant-jwt
+                customers:
+                - id: 1c7bee54-5d1f-47b6-a40b-8aefeeefdc77
+                  token: synthetic-customer-jwt
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: DISABLED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: BODY_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: SEED_BUDGET_EXCEEDED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/orders:
+    post:
+      operationId: createOrder
+      summary: Create order
+      description: Customer comes from JWT. Price is a positive integer in mock provider units. Same key and
+        canonical request return stored 201 and original Order even after status changes. Insert creation key,
+        order, event v1 in one transaction.
+      x-roles:
+      - CUSTOMER
+      security:
+      - bearer: []
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[!-~]+$
+        required: true
+        description: Opaque, case sensitive, scoped to the authenticated customer.
+        example: cust1-order-04
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Create'
+            example:
+              restaurant_id: de427a73-9887-413f-888d-20ecabb0bc6a
+              delivery_location:
+                lat: 18.53
+                lng: 73.85
+              total: 500
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+              example: &id002
+                id: 0c4e57b3-d1fa-4979-a6e1-010b5ad88799
+                status: PLACED
+                total: 500
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: KEY_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: BODY_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/orders/{id}:
+    get:
+      operationId: readOrder
+      summary: Read order
+      description: Authorize owner, owning store, active assigned rider or scoped admin in query. No writes.
+        Never include someone else’s delivery data.
+      x-roles:
+      - CUSTOMER
+      - RESTAURANT
+      - RIDER
+      - ADMIN
+      security:
+      - bearer: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+              example: *id002
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/orders/{id}/status:
+    post:
+      operationId: changeStatus
+      summary: Change status
+      description: Owning restaurant ACCEPTED only after payment, then READY. Current rider PICKED_UP then
+        DELIVERED. Owner, owning store or admin may CANCEL before pickup. Repeat same authorized state is a
+        no-op. Lock order, update state, offer, work, timeline and refund review atomically.
+      x-roles:
+      - CUSTOMER
+      - RESTAURANT
+      - RIDER
+      - ADMIN
+      security:
+      - bearer: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Transition'
+            example:
+              status: ACCEPTED
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+              example:
+                id: 0c4e57b3-d1fa-4979-a6e1-010b5ad88799
+                status: ACCEPTED
+                total: 500
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: INVALID_TRANSITION or PAYMENT_REQUIRED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: BODY_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/riders/{id}/location:
+    post:
+      operationId: setLocation
+      summary: Report a rider location
+      description: Subject must equal rider path id. Server stamps seen_at. A supplied observation must be
+        newer and no older than 30 s or more than 5 s ahead. Duplicate or older valid fix returns accepted=false
+        with existing seen_at. Atomically upsert latest.
+      x-roles:
+      - RIDER
+      security:
+      - bearer: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Ping'
+            example: *id001
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PingAck'
+              example:
+                accepted: true
+                seen_at: '2026-12-23T10:00:00Z'
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: BODY_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: INVALID_OBSERVATION_TIME
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/riders/{id}/offers:
+    get:
+      operationId: readOffers
+      summary: Read offers
+      description: Subject must equal path id. Only own HELD rows on READY at current generation strictly before
+        expiry. Empty offers array when none. No writes.
+      x-roles:
+      - RIDER
+      security:
+      - bearer: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offers'
+              example:
+                offers:
+                - offer_id: 9e6960b7-5b1a-4383-be53-8f4b9d5a9644
+                  order_id: 0c4e57b3-d1fa-4979-a6e1-010b5ad88799
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/riders/{id}/offers/{offerId}/accept:
+    post:
+      operationId: acceptOffer
+      summary: Accept offer
+      description: Subject matches rider and offer. Confirm HELD only when online, READY, current generation
+        and DB time strictly before expiry. Same active acceptance returns current assignment without effects.
+        Lock order then offer then rider. No request body.
+      x-roles:
+      - RIDER
+      security:
+      - bearer: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: offerId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+              example:
+                offer_id: 9e6960b7-5b1a-4383-be53-8f4b9d5a9644
+                order_id: 0c4e57b3-d1fa-4979-a6e1-010b5ad88799
+                state: ASSIGNED
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: OFFER_EXPIRED, STALE_OFFER or RIDER_OFFLINE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/riders/{id}/offers/{offerId}/decline:
+    post:
+      operationId: declineOffer
+      summary: Decline offer
+      description: Subject matches rider and offer. Optional route. Close HELD, free place and enqueue new
+        generation search. Same current decline is a no-op. Lock order then offer then rider. No request body.
+      x-roles:
+      - RIDER
+      security:
+      - bearer: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: offerId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+              example:
+                offer_id: 9e6960b7-5b1a-4383-be53-8f4b9d5a9644
+                order_id: 0c4e57b3-d1fa-4979-a6e1-010b5ad88799
+                state: DECLINED
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: OFFER_EXPIRED, STALE_OFFER or RIDER_OFFLINE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/payments/webhook:
+    post:
+      operationId: recordPayment
+      summary: Verify and record a payment event
+      description: Use exact raw bytes. X-Signature is t=<unix seconds>,v1=<64 hex HMAC-SHA256(secret, t +
+        "." + raw bytes)>. Reject if absolute skew exceeds 300 seconds. Validate before replay lookup. Lock
+        order, insert event and apply at most one payment. Acknowledge valid duplicate 200. Late success on
+        cancellation enters refund review.
+      x-roles:
+      - signature
+      security:
+      - signature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Webhook'
+            example:
+              id: evt_demo_01
+              type: payment.succeeded
+              data:
+                order_id: 0c4e57b3-d1fa-4979-a6e1-010b5ad88799
+                amount: 500
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Acknowledged'
+              example:
+                received: true
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: BAD_SIGNATURE_OR_STALE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: UNKNOWN_ORDER
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: EVENT_CONFLICT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: BODY_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: AMOUNT_MISMATCH or UNSUPPORTED_EVENT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/support/ask:
+    post:
+      operationId: askSupport
+      summary: Ask about an owned order
+      description: Owner only. Bind subject and order before tool selection. Read-only facts, allowlisted evidence,
+        validated reason and deterministic rendering. Fallback uses same tools. No mutation, no history retained
+        by this route.
+      x-roles:
+      - CUSTOMER
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Query'
+            example:
+              order_id: 0c4e57b3-d1fa-4979-a6e1-010b5ad88799
+              question: Why is my order waiting?
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Answer'
+              example:
+                answer: Your order is ready. No eligible rider was found in the last search.
+                facts:
+                  order_id: 0c4e57b3-d1fa-4979-a6e1-010b5ad88799
+                  status: READY
+                  payment: PAID
+                  phase: WAITING
+                  eta_at: null
+                delay_reason: NO_RIDER_AVAILABLE
+                freshness:
+                  as_of: '2026-12-23T10:00:00Z'
+                  last_ping_at: null
+                  stale: false
+                evidence:
+                - order.version=6
+                - attempt.NO_ELIGIBLE
+                mode: MODEL_TOOLS
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: BODY_TOO_LARGE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/orders/{id}/track:
+    get:
+      operationId: trackOrder
+      summary: Track order
+      description: Owner only. Initial snapshot, then status, location and eta events, each data object conforms
+        to Snapshot. Reconnect always replaces with current snapshot, even with Last-Event-ID. Heartbeats are
+        comments. Terminal event then close. Errors before stream use JSON. No writes.
+      x-roles:
+      - CUSTOMER
+      security:
+      - bearer: []
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: Last-Event-ID
+        schema:
+          type: string
+          maxLength: 128
+        required: false
+        description: Opaque reconnect hint, never authentication.
+      responses:
+        '200':
+          description: Success
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: 'id: 3.0.1
+
+                event: snapshot
+
+                data: {"facts":{"order_id":"0c4e57b3-d1fa-4979-a6e1-010b5ad88799","status":"READY","payment":"PAID","phase":"WAITING","eta_at":null},"freshness":{"as_of":"2026-12-22T09:00:00Z","last_ping_at":null,"stale":false},"location":{"lat":null,"lng":null,"observed_at":null},"version":3,"location_revision":0}
+
+
+                '
+              x-event-data:
+                $ref: '#/components/schemas/Snapshot'
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /docs:
+    get:
+      operationId: getDocumentation
+      summary: Open Swagger UI
+      description: Serve Swagger UI and examples without secrets. Repeat safe.
+      x-roles:
+      - public
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /health/live:
+    get:
+      operationId: liveHealth
+      summary: Check process health
+      description: Process event loop alive. Read only, no credentials or internal details.
+      x-roles:
+      - public
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                ok: true
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /health/ready:
+    get:
+      operationId: readyHealth
+      summary: Check readiness
+      description: Check DB, migration level and recent worker heartbeat. Failing checks respond 503. Read
+        only, no credentials or internal details.
+      x-roles:
+      - public
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                ok: true
+        '400':
+          description: INVALID_INPUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            Retry-After:
+              description: Seconds until another attempt.
+              schema:
+                type: integer
+                minimum: 1
+        '500':
+          description: INTERNAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    signature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, timestamp + period + raw body)>
+  schemas:
+    Coordinates:
+      type: object
+      additionalProperties: false
+      properties:
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+      required:
+      - lat
+      - lng
+    Status:
+      type: string
+      enum:
+      - PLACED
+      - ACCEPTED
+      - READY
+      - PICKED_UP
+      - DELIVERED
+      - CANCELLED
+    Error:
+      type: object
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+          required:
+          - code
+          - message
+          - request_id
+      required:
+      - error
+      example:
+        error:
+          code: PAYMENT_REQUIRED
+          message: Payment is pending.
+          request_id: req-87
+    Create:
+      type: object
+      additionalProperties: false
+      properties:
+        restaurant_id:
+          type: string
+          format: uuid
+        delivery_location:
+          $ref: '#/components/schemas/Coordinates'
+        total:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+      required:
+      - restaurant_id
+      - delivery_location
+      - total
+    Order:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/Status'
+        total:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+      required:
+      - id
+      - status
+      - total
+    Transition:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - ACCEPTED
+          - READY
+          - PICKED_UP
+          - DELIVERED
+          - CANCELLED
+      required:
+      - status
+    Actors:
+      type: object
+      additionalProperties: false
+      properties:
+        riders:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        restaurants:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        customers:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        near:
+          $ref: '#/components/schemas/Coordinates'
+        rider_capacity:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+      required:
+      - riders
+      - restaurants
+      - customers
+      - near
+      - rider_capacity
+    SeedResult:
+      type: object
+      additionalProperties: false
+      properties:
+        riders:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                format: uuid
+              token:
+                type: string
+                minLength: 1
+              capacity:
+                type: integer
+                minimum: 1
+                maximum: 2147483647
+            required:
+            - id
+            - token
+            - capacity
+        restaurants:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                format: uuid
+              token:
+                type: string
+                minLength: 1
+            required:
+            - id
+            - token
+        customers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                format: uuid
+              token:
+                type: string
+                minLength: 1
+            required:
+            - id
+            - token
+      required:
+      - riders
+      - restaurants
+      - customers
+    Ping:
+      type: object
+      additionalProperties: false
+      properties:
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+        timestamp:
+          type: string
+          format: date-time
+        ping_id:
+          type: string
+          format: uuid
+      required:
+      - lat
+      - lng
+    PingAck:
+      type: object
+      additionalProperties: false
+      properties:
+        accepted:
+          type: boolean
+        seen_at:
+          type: string
+          format: date-time
+      required:
+      - accepted
+      - seen_at
+    Offers:
+      type: object
+      additionalProperties: false
+      properties:
+        offers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              offer_id:
+                type: string
+                format: uuid
+              order_id:
+                type: string
+                format: uuid
+            required:
+            - offer_id
+            - order_id
+      required:
+      - offers
+    Decision:
+      type: object
+      additionalProperties: false
+      properties:
+        offer_id:
+          type: string
+          format: uuid
+        order_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+          - ASSIGNED
+          - IN_TRANSIT
+          - DECLINED
+      required:
+      - offer_id
+      - order_id
+      - state
+    Webhook:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 200
+        type:
+          type: string
+          enum:
+          - payment.succeeded
+        data:
+          type: object
+          additionalProperties: false
+          properties:
+            order_id:
+              type: string
+              format: uuid
+            amount:
+              type: integer
+              minimum: 1
+              maximum: 2147483647
+          required:
+          - order_id
+          - amount
+      required:
+      - id
+      - type
+      - data
+    Acknowledged:
+      type: object
+      additionalProperties: false
+      properties:
+        received:
+          type: boolean
+      required:
+      - received
+    Query:
+      type: object
+      additionalProperties: false
+      properties:
+        order_id:
+          type: string
+          format: uuid
+        question:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required:
+      - order_id
+      - question
+    Reason:
+      type: string
+      enum:
+      - PAYMENT_PENDING
+      - RESTAURANT_DELAY
+      - NO_RIDER_AVAILABLE
+      - OFFER_TIMEOUT
+      - RIDER_OFFLINE
+      - PICKUP_DELAY
+      - DELIVERY_DELAY
+      - LOCATION_STALE
+      - BATCHING_DELAY
+      - UNKNOWN
+    Freshness:
+      type: object
+      additionalProperties: false
+      properties:
+        as_of:
+          type: string
+          format: date-time
+        last_ping_at:
+          type: string
+          format: date-time
+          nullable: true
+        stale:
+          type: boolean
+      required:
+      - as_of
+      - last_ping_at
+      - stale
+    Facts:
+      type: object
+      additionalProperties: false
+      properties:
+        order_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/Status'
+        payment:
+          type: string
+          enum:
+          - PENDING
+          - PAID
+          - REFUND_REVIEW
+        phase:
+          type: string
+          enum:
+          - PLACED
+          - PREPARING
+          - WAITING
+          - TO_PICKUP
+          - TO_CUSTOMER
+          - TERMINAL
+        eta_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - order_id
+      - status
+      - payment
+      - phase
+      - eta_at
+    Answer:
+      type: object
+      additionalProperties: false
+      properties:
+        answer:
+          type: string
+        facts:
+          $ref: '#/components/schemas/Facts'
+        delay_reason:
+          $ref: '#/components/schemas/Reason'
+        freshness:
+          $ref: '#/components/schemas/Freshness'
+        evidence:
+          type: array
+          items:
+            type: string
+        mode:
+          type: string
+          enum:
+          - MODEL_TOOLS
+          - FALLBACK
+      required:
+      - answer
+      - facts
+      - delay_reason
+      - freshness
+      - evidence
+      - mode
+    Snapshot:
+      type: object
+      additionalProperties: false
+      properties:
+        facts:
+          $ref: '#/components/schemas/Facts'
+        freshness:
+          $ref: '#/components/schemas/Freshness'
+        location:
+          type: object
+          additionalProperties: false
+          properties:
+            lat:
+              type: number
+              minimum: -90
+              maximum: 90
+              nullable: true
+            lng:
+              type: number
+              minimum: -180
+              maximum: 180
+              nullable: true
+            observed_at:
+              type: string
+              format: date-time
+              nullable: true
+          required:
+          - lat
+          - lng
+          - observed_at
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        location_revision:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+      required:
+      - facts
+      - freshness
+      - location
+      - version
+      - location_revision
+    Health:
+      type: object
+      additionalProperties: false
+      properties:
+        ok:
+          type: boolean
+      required:
+      - ok
