@@ -1,0 +1,16 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.local/
+node_modules/
+dist/
+coverage/
+*.log
+*.pem
+*.key
+*.zip
+# Original research files remain in the local workspace. Shipped docs live in docs/.
+research/
+reports/
+
