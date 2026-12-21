@@ -873,7 +873,7 @@ paths:
       summary: Ask about an owned order
       description: Owner only. Bind subject and order before tool selection. Read-only facts, allowlisted evidence,
         validated reason and deterministic rendering. Fallback uses same tools. No mutation, no history retained
-        by this route.
+        by this route. Location is withheld when GPS is stale, before acceptance and after release.
       x-roles:
       - CUSTOMER
       security:
@@ -912,6 +912,10 @@ paths:
                 - attempt.NO_ELIGIBLE
                 mode: MODEL_TOOLS
                 tool: explain_delay
+                location:
+                  lat: null
+                  lng: null
+                  observed_at: null
         '400':
           description: INVALID_INPUT
           content:
@@ -978,7 +982,8 @@ paths:
       summary: Track order
       description: Owner only. Initial snapshot, then status, location and eta events, each data object conforms
         to Snapshot. Reconnect always replaces with current snapshot, even with Last-Event-ID. Heartbeats are
-        comments. Terminal event then close. Errors before stream use JSON. No writes.
+        comments. Terminal event then close. Errors before stream use JSON. No writes. At most eight open streams
+        per customer per API instance.
       x-roles:
       - CUSTOMER
       security:
@@ -1536,7 +1541,7 @@ components:
         timestamp:
           type: string
           format: date-time
-          pattern: '^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-5][0-9]([.][0-9]+)?([Zz]|[+-](0[0-9]|1[0-4]):[0-5][0-9])$'
+          pattern: ^(?!0000-)[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-5][0-9]([.][0-9]+)?([Zz]|[+-](0[0-9]|1[0-4]):[0-5][0-9])$
         ping_id:
           type: string
           format: uuid
@@ -1747,6 +1752,8 @@ components:
           enum:
           - locate_order
           - explain_delay
+        location:
+          $ref: '#/components/schemas/RiderLocation'
       required:
       - answer
       - facts
@@ -1755,6 +1762,7 @@ components:
       - evidence
       - mode
       - tool
+      - location
     Snapshot:
       type: object
       additionalProperties: false
@@ -1764,27 +1772,7 @@ components:
         freshness:
           $ref: '#/components/schemas/Freshness'
         location:
-          type: object
-          additionalProperties: false
-          properties:
-            lat:
-              type: number
-              minimum: -90
-              maximum: 90
-              nullable: true
-            lng:
-              type: number
-              minimum: -180
-              maximum: 180
-              nullable: true
-            observed_at:
-              type: string
-              format: date-time
-              nullable: true
-          required:
-          - lat
-          - lng
-          - observed_at
+          $ref: '#/components/schemas/RiderLocation'
         version:
           type: integer
           minimum: 1
@@ -1847,3 +1835,25 @@ components:
           maxItems: 4
           items:
             $ref: '#/components/schemas/Stop'
+    RiderLocation:
+      type: object
+      additionalProperties: false
+      properties:
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+          nullable: true
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+          nullable: true
+        observed_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - lat
+      - lng
+      - observed_at

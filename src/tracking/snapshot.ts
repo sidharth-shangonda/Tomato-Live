@@ -48,10 +48,15 @@ export async function readOrder(db: DB, order: string, customer: string) {
   return o ?? fail(404, 'NOT_FOUND')
 }
 export type Evidence = Awaited<ReturnType<typeof readOrder>>
+// Presence uses server receipt. Position freshness must also respect device observation time.
+export function fixAge(o: Evidence) {
+  if (!o.seen_at || !o.observed_at) return Infinity
+  return o.ts.getTime() - Math.min(o.seen_at.getTime(), o.observed_at.getTime())
+}
 export function snapshot(o: Evidence) {
   const moving = o.state === 'IN_TRANSIT' || o.state === 'ASSIGNED'
   const terminal = ['CANCELLED', 'DELIVERED'].includes(o.status)
-  const age = o.seen_at ? o.ts.getTime() - o.seen_at.getTime() : Infinity
+  const age = fixAge(o)
   const stale = moving && age >= 15000
   const phase = terminal
     ? 'TERMINAL'

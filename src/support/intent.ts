@@ -20,6 +20,10 @@ const examples: Record<Intent, string[]> = {
     'what went wrong',
     'why is the rider stuck',
     'taking too long',
+    'the delivery is taking forever',
+    'my delivery is delayed again',
+    'what caused my delivery delay',
+    'my order is overdue',
     'still waiting for pickup',
     'no updates for ages',
     'why is nobody assigned',
@@ -90,7 +94,12 @@ export function selector(cfg: Config, provider: typeof fetch = fetch) {
       if (!response.ok) return fallback
       const { output } = await response.json()
       const calls = output.filter((x: { type: string }) => x.type === 'function_call')
-      if (calls.length !== 1 || !Object.hasOwn(examples, calls[0].name)) return fallback
+      if (
+        calls.length !== 1 ||
+        typeof calls[0].name !== 'string' ||
+        !Object.hasOwn(examples, calls[0].name)
+      )
+        return fallback
       const args = JSON.parse(calls[0].arguments)
       if (!args || Array.isArray(args) || typeof args !== 'object' || Object.keys(args).length)
         return fallback

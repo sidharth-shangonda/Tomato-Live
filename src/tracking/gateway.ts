@@ -17,6 +17,7 @@ export function gateway(
   clients: Gauge,
 ) {
   const all = new Set<Subscription>()
+  const openByOwner = new Map<string, number>()
   const channels = new Map<string, Set<Subscription>>()
   const stop = listen(cfg.url, (kind, id) => {
     for (const stream of channels.get(kind + id) ?? []) stream.notify()
@@ -47,6 +48,12 @@ export function gateway(
       const initial = await readOrder(db, order, actor.id)
       const res = reply.raw
       if (res.destroyed) return
+      // Limit long-lived streams as well as connection attempts. No await between check and increment.
+      const open = openByOwner.get(actor.id) ?? 0
+      if (open >= 8) {
+        reply.header('Retry-After', '2')
+        fail(429, 'STREAM_LIMIT')
+      }
       reply.hijack()
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
@@ -66,6 +73,7 @@ export function gateway(
         blockedAt = 0
       const stream = { notify, close }
       const offOrder = subscribe('order_change' + order, stream)
+      openByOwner.set(actor.id, open + 1)
       all.add(stream)
       clients.inc()
       const timer = setInterval(notify, 2000)
@@ -76,6 +84,9 @@ export function gateway(
       function close() {
         if (closed) return
         closed = true
+        const remaining = (openByOwner.get(actor.id) ?? 1) - 1
+        if (remaining > 0) openByOwner.set(actor.id, remaining)
+        else openByOwner.delete(actor.id)
         all.delete(stream)
         clients.dec()
         clearInterval(timer)

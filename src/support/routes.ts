@@ -5,7 +5,7 @@ import type { Config } from '../config.js'
 import { schema } from '../contract.js'
 import { authorize } from '../auth/tokens.js'
 import type { Buckets } from '../auth/limit.js'
-import { readOrder, snapshot, type Evidence } from '../tracking/snapshot.js'
+import { readOrder, snapshot, fixAge, type Evidence } from '../tracking/snapshot.js'
 import { selector } from './intent.js'
 import { fail } from '../errors.js'
 
@@ -16,7 +16,7 @@ export function classify(o: Evidence) {
   if (o.status === 'ACCEPTED' && age(o.stage_at) >= 20 * 60000) return 'RESTAURANT_DELAY'
   if (o.state === 'ASSIGNED' || o.state === 'IN_TRANSIT') {
     if (!o.seen_at || age(o.seen_at) >= 60000) return 'RIDER_OFFLINE'
-    if (age(o.seen_at) >= 15000) return 'LOCATION_STALE'
+    if (fixAge(o) >= 15000) return 'LOCATION_STALE'
     if (o.state === 'ASSIGNED' && o.accepted_at && age(o.accepted_at) >= 10 * 60000)
       return 'PICKUP_DELAY'
     if (o.state === 'IN_TRANSIT' && age(o.stage_at) >= 30 * 60000) return 'DELIVERY_DELAY'
@@ -32,7 +32,9 @@ export function classify(o: Evidence) {
 function toolsFor(db: pg.Pool, order: string, customer: string) {
   async function facts(explain: boolean) {
     const o = await readOrder(db, order, customer)
-    const { facts, freshness } = snapshot(o)
+    const current = snapshot(o)
+    const { facts, freshness } = current
+    const location = freshness.stale ? { lat: null, lng: null, observed_at: null } : current.location
     const reason = classify(o)
     const reasons = {
       UNKNOWN: 'There is no verified reason for a delay.',
@@ -57,7 +59,7 @@ function toolsFor(db: pg.Pool, order: string, customer: string) {
         o.state === 'ASSIGNED'
           ? 'The food is ready and a rider is assigned.'
           : 'The food is ready and waiting for a rider to accept.',
-      PICKED_UP: 'The rider confirmed pickup and is en route.',
+      PICKED_UP: 'The rider confirmed pickup. Delivery is still unconfirmed.',
       DELIVERED: 'The order is marked delivered.',
       CANCELLED: 'The order was cancelled.',
     }
@@ -73,10 +75,21 @@ function toolsFor(db: pg.Pool, order: string, customer: string) {
     const pieces = [stages[o.status]]
     if (explain || reason !== 'UNKNOWN') pieces.push(reasons[reason])
     if (o.payment === 'REFUND_REVIEW') pieces.push('Payment is under refund review.')
-    if (o.seen_at) pieces.push('Last rider update at ' + o.seen_at.toISOString() + '.')
+    if (location.lat !== null && location.lng !== null && location.observed_at) {
+      pieces.push(
+        'The last reported rider position was ' +
+          location.lat.toFixed(5) +
+          ', ' +
+          location.lng.toFixed(5) +
+          ' at ' +
+          location.observed_at +
+          '.',
+      )
+      evidence.push('observed_at@' + location.observed_at)
+    } else if (o.seen_at) pieces.push('Last rider contact at ' + o.seen_at.toISOString() + '.')
     if (facts.eta_at) pieces.push('Estimated arrival ' + facts.eta_at + '.')
     else if (facts.phase !== 'TERMINAL') pieces.push('There is no reliable arrival estimate yet.')
-    return { answer: pieces.join(' '), facts, freshness, evidence, delay_reason: reason }
+    return { answer: pieces.join(' '), facts, freshness, location, evidence, delay_reason: reason }
   }
   return { locate_order: () => facts(false), explain_delay: () => facts(true) }
 }

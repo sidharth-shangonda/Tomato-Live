@@ -212,3 +212,97 @@ it('keeps a rider pending when the only free rider is in cooldown and preserves 
   await work()
   expect((await api.offers(backup))[0].order_id).toBe(first)
 })
+
+async function assigned(timestamp?: string) {
+  await api.ok(location(), rider, { ...near, timestamp })
+  const id = await ready()
+  await work()
+  expect((await api.decide(rider, (await api.offers(rider))[0])).status).toBe(200)
+  return id
+}
+async function track(id: string, as = customer) {
+  const abort = new AbortController()
+  const res = await fetch(api.base + '/api/orders/' + id + '/track', {
+    headers: { authorization: 'Bearer ' + as.token },
+    signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]),
+  })
+  return { res, close: () => abort.abort() }
+}
+it('withholds ETA for a delayed device reading even when its server receipt is new', async () => {
+  const id = await assigned(new Date(Date.now() - 21000).toISOString())
+  const stream = await track(id)
+  try {
+    const reader = stream.res.body!.pipeThrough(new TextDecoderStream()).getReader()
+    let frame = ''
+    while (!frame.includes('\n\n')) {
+      const data = await reader.read()
+      if (data.done) throw Error('early close')
+      frame += data.value
+    }
+    const first = JSON.parse(frame.split('data: ')[1].split('\n')[0])
+    expect(first.freshness.stale).toBe(true)
+    expect(first.facts.eta_at).toBeNull()
+    expect(await support(id)).toMatchObject({
+      delay_reason: 'LOCATION_STALE',
+      facts: { eta_at: null },
+      location: { lat: null, lng: null },
+    })
+    await api.ping(rider)
+    expect((await support(id)).facts.eta_at).toBeTruthy()
+  } finally {
+    stream.close()
+  }
+})
+it('answers where using the latest own rider fix, without inventing movement when offline', async () => {
+  const id = await assigned()
+  await api.status(id, rider, 'PICKED_UP')
+  const reply = await support(id)
+  expect(reply.location).toMatchObject(near)
+  expect(reply.answer).toContain(String(near.lat))
+  await env.db.query("update fixes set seen_at=now()-interval '61 seconds'")
+  const gone = await support(id)
+  expect(gone.answer).not.toMatch(/en route|moving|18\.5204/i)
+  expect(gone.location.lat).toBeNull()
+  expect(gone.delay_reason).toBe('RIDER_OFFLINE')
+  await api.status(id, rider, 'DELIVERED')
+  expect((await support(id)).location.lat).toBeNull()
+})
+it('recognizes delay paraphrases and refuses to speculate about unobserved causes', async () => {
+  const { id } = await order()
+  await api.pay(id)
+  for (const question of [
+    'Is my delivery delayed?',
+    'My order is taking forever',
+    'What caused the delay in my delivery?',
+  ]) {
+    const response = await support(id, question)
+    expect(response.tool, question).toBe('explain_delay')
+    expect(response.delay_reason).toBe('UNKNOWN')
+    expect(response.answer).toContain('no verified reason')
+  }
+})
+it('bounds simultaneous SSE subscriptions per customer and releases the quota on disconnect', async () => {
+  const { id } = await order()
+  const open = await Promise.all(Array.from({ length: 8 }, () => track(id)))
+  try {
+    expect(open.every((x) => x.res.status === 200)).toBe(true)
+    const next = await track(id)
+    try {
+      expect(next.res.status).toBe(429)
+      expect(next.res.headers.get('retry-after')).toBeTruthy()
+    } finally {
+      next.close()
+    }
+    const otherOrder = await api.create(other, shop)
+    const independent = await track(otherOrder.id, other)
+    independent.close()
+    expect(independent.res.status).toBe(200)
+    open[0].close()
+    await wait(120)
+    const reopened = await track(id)
+    reopened.close()
+    expect(reopened.res.status).toBe(200)
+  } finally {
+    open.forEach((x) => x.close())
+  }
+})
