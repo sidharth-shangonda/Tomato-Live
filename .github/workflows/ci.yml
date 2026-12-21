@@ -1,0 +1,47 @@
+name: Verify backend
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Reproduce dependency lock and check types
+        run: |
+          npm ci
+          npm run typecheck
+          npm audit --audit-level=high
+      - name: Build and start PostgreSQL, API and two workers
+        run: |
+          npm run setup:compose
+          docker compose --env-file .env.compose config --quiet
+          docker compose --env-file .env.compose build api verify
+          docker compose --env-file .env.compose up --wait --wait-timeout 180 --scale worker=2 api worker
+          curl -fsS http://127.0.0.1:3000/health/ready
+          curl -fsS http://127.0.0.1:3000/docs/openapi.json >/dev/null
+      - name: Check transactions, roles, dispatch, tracking and support
+        run: |
+          docker compose --env-file .env.compose run --rm verify npm test
+          docker compose --env-file .env.compose exec -T api npm run smoke
+          docker compose --env-file .env.compose exec -T api npm run audit
+      - name: Run a short simulation against an isolated PostGIS schema
+        run: docker compose --env-file .env.compose run --rm verify npm run simulate -- --orders=24 --riders=10 --seconds=8 --drain=30
+      - name: Show service diagnostics on failure
+        if: failure()
+        run: docker compose --env-file .env.compose logs --tail 100
+      - name: Stop the ephemeral runner stack
+        if: always()
+        run: docker compose --env-file .env.compose down --volumes
