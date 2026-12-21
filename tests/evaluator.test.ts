@@ -136,3 +136,79 @@ it('rejects invalid unicode in a webhook event ID before persisting a lossy repl
     ).status,
   ).toBe(400)
 })
+
+async function withWorker(run: () => Promise<void>) {
+  const controller = new AbortController()
+  const running = runWorker({ ...env.cfg, poll: 40 }, controller.signal)
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await env.db.query("select 1 from worker_heartbeats where seen_at>now()-interval '1 second'"))
+            .rowCount,
+        { timeout: 3000 },
+      )
+      .toBe(1)
+    await run()
+  } finally {
+    controller.abort()
+    await running
+  }
+}
+it('does not let an old ping ID rewind the current fix or extend online time', async () => {
+  const first = { ...near, ping_id: randomUUID() }
+  await api.ok(location(), rider, first)
+  const newer = await api.ok(location(), rider, {
+    ...near,
+    lng: near.lng + 0.001,
+    ping_id: randomUUID(),
+  })
+  const replay = await api.ok(location(), rider, first)
+  expect(replay).toEqual({ accepted: false, seen_at: newer.seen_at })
+  const {
+    rows: [fix],
+  } = await env.db.query('select revision,st_x(pos::geometry) lng from fixes where rider_id=$1', [
+    rider.id,
+  ])
+  expect(Number(fix.revision)).toBe(2)
+  expect(fix.lng).toBeCloseTo(near.lng + 0.001, 6)
+})
+it('waits for a rider entering the search radius without sleeping through a long no-supply retry', async () => {
+  await api.ping(rider, { ...near, lat: near.lat + 0.1 })
+  const id = await ready()
+  await env.db.query('update work set misses=6')
+  await work()
+  const {
+    rows: [job],
+  } = await env.db.query("select run_at>now()+interval '10 seconds' pending from work")
+  expect(job.pending).toBe(true)
+  await withWorker(async () => {
+    await api.ping(rider, near)
+    await expect
+      .poll(async () => (await api.offers(rider))[0]?.order_id, { timeout: 2200, interval: 150 })
+      .toBe(id)
+  })
+})
+it('replays a concurrent ping only once and suppresses another replay after an untagged update', async () => {
+  const ping = { ...near, ping_id: randomUUID() }
+  const replies = await Promise.all(Array.from({ length: 6 }, () => api.ok(location(), rider, ping)))
+  expect(replies.filter((x) => x.accepted)).toHaveLength(1)
+  await api.ping(rider)
+  expect((await api.ok(location(), rider, ping)).accepted).toBe(false)
+})
+it('keeps a rider pending when the only free rider is in cooldown and preserves their remaining capacity', async () => {
+  await api.ping(rider)
+  const first = await ready()
+  await work()
+  const [f] = await api.offers(rider)
+  await api.decide(rider, f, 'decline')
+  await work()
+  expect(await api.offers(rider)).toEqual([])
+  const second = await ready()
+  await work()
+  expect((await api.offers(rider)).map((o) => o.order_id)).toEqual([second])
+  await api.ping(backup, { ...near, lat: near.lat + 0.002 })
+  await env.db.query('update work set run_at=clock_timestamp() where order_id=$1', [first])
+  await work()
+  expect((await api.offers(backup))[0].order_id).toBe(first)
+})

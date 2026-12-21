@@ -414,7 +414,7 @@ paths:
       summary: Report a rider location
       description: Subject must equal rider path id. Server stamps seen_at. A supplied observation must be
         newer and no older than 30 s or more than 5 s ahead. Duplicate or older valid fix returns accepted=false
-        with existing seen_at. Atomically upsert latest.
+        with existing seen_at. The latest 256 accepted non-null ping IDs are remembered per rider.
       x-roles:
       - RIDER
       security:

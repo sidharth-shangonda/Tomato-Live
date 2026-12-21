@@ -29,13 +29,16 @@ export function riderRoutes(app: FastifyInstance, db: pg.Pool, cfg: Config, buck
         `with stamp as materialized (select clock_timestamp() t),
    ok as (select t from stamp where $4::timestamptz is null or $4 between t-interval '30 seconds' and t+interval '5 seconds'),
    saved as (
-    insert into fixes as f(rider_id,pos,observed_at,seen_at,ping_id,revision)
-    select $1,ST_SetSRID(ST_MakePoint($2,$3),4326)::geography,coalesce($4,t),t,$5,1 from ok
+    insert into fixes as f(rider_id,pos,observed_at,seen_at,ping_id,revision,recent_ping_ids)
+    select $1,ST_SetSRID(ST_MakePoint($2,$3),4326)::geography,coalesce($4,t),t,$5,1,
+      array_remove(array[$5::uuid],null) from ok
     on conflict(rider_id) do update set
      prev_pos=f.pos, prev_seen=f.seen_at, pos=excluded.pos, observed_at=excluded.observed_at,
-     seen_at=excluded.seen_at,ping_id=excluded.ping_id,revision=f.revision+1
+     seen_at=excluded.seen_at,ping_id=excluded.ping_id,revision=f.revision+1,
+     recent_ping_ids=case when excluded.ping_id is null then f.recent_ping_ids
+       else excluded.recent_ping_ids || f.recent_ping_ids[1:255] end
     where excluded.observed_at>f.observed_at and excluded.seen_at>f.seen_at
-     and (excluded.ping_id is null or excluded.ping_id is distinct from f.ping_id)
+     and (excluded.ping_id is null or excluded.ping_id<>all(f.recent_ping_ids))
     returning seen_at)
    select exists(select from ok) valid, (select seen_at from saved) seen_at`,
         [req.actor.id, lng, lat, timestamp, ping_id],

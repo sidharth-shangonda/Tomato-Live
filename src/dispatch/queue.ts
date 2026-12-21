@@ -119,10 +119,17 @@ export async function sweep(db: pg.Pool) {
 export async function wakeWaiting(db: pg.Pool, cfg: Config, ids: string[]) {
   if (!ids.length) return
   await db.query(
-    `with wake as (
+    `with available as materialized (
+ select x.rider_id,x.pos from fixes x join riders r on r.id=x.rider_id
+ where x.rider_id=any($1::uuid[]) and r.accepting and x.seen_at>now()-interval '60 seconds'
+ and exists (select from slots s where s.rider_id=r.id and not exists (
+   select from offers f where f.rider_id=s.rider_id and f.slot_no=s.slot_no))
+ ), wake as (
  select o.id from orders o join work w on o.id=w.order_id
  where o.status='READY' and w.kind='DISPATCH' and w.misses>0 and not w.parked and w.faults=0 and w.run_at>now()
- and exists(select from fixes x where x.rider_id=any($1::uuid[]) and ST_DWithin(x.pos,o.pickup,$2))
+ and exists(select from available x where ST_DWithin(x.pos,o.pickup,$2) and not exists (
+  select from offers f where f.order_id=o.id and f.rider_id=x.rider_id
+  and f.state in ('DECLINED','EXPIRED','REVOKED') and f.ended_at>now()-interval '60 seconds'))
  order by o.ready_at,o.id limit 64 for update of o skip locked)
  update work w set run_at=now() from wake where w.order_id=wake.id`,
     [ids, cfg.radius],
