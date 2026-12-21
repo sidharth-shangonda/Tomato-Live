@@ -264,3 +264,89 @@ it('detects pressure and shortens a long miss backoff without exceeding radius',
   ).toBe(1)
   expect(await api.offers(s)).toHaveLength(0)
 })
+
+it('revokes an offline acceptance atomically and never restores it when GPS returns', async () => {
+  await api.ping(r)
+  await api.ping(s, { ...near, lat: near.lat + 0.001 })
+  const id = await ready()
+  await work()
+  const [o] = await api.offers(r)
+  await db.query("update fixes set seen_at=now()-interval '61 seconds' where rider_id=$1", [r.id])
+  const attempts = await Promise.all([api.decide(r, o), api2.decide(r, o)])
+  expect(attempts.map((t) => t.body.error.code).sort()).toEqual(['RIDER_OFFLINE', 'STALE_OFFER'])
+  expect(
+    await count(
+      "select count(*)::int n from offers where state='REVOKED' and accepted_at is null and slot_no is null",
+    ),
+  ).toBe(1)
+  await api.ping(r)
+  await work()
+  expect(await api.offers(r)).toEqual([])
+  const [next] = await api.offers(s)
+  expect(next.order_id).toBe(id)
+  expect((await api.decide(s, next)).status).toBe(200)
+  expect((await api.decide(r, o)).status).toBe(409)
+})
+it('rejects forged decision fields but permits an empty POST marked as JSON', async () => {
+  await api.ping(r)
+  await ready()
+  await work()
+  const [o] = await api.offers(r)
+  const path = '/api/riders/' + r.id + '/offers/' + o.offer_id + '/accept'
+  expect((await api.request(path, r, { rider_id: s.id })).status).toBe(400)
+  expect((await api.request(path, r, '')).status).toBe(200)
+  expect((await api.request(path, r, {})).status).toBe(200)
+})
+it('breaks an exact distance tie by rider id and excludes a full rider', async () => {
+  await db.query('delete from slots where slot_no=2')
+  await Promise.all([api.ping(r), api.ping(s)])
+  const [a, b] = [r, s].sort((x, y) => x.id.localeCompare(y.id))
+  const one = await ready(),
+    two = await ready()
+  await work()
+  expect((await api.offers(a))[0].order_id).toBe(one)
+  await work()
+  expect((await api.offers(b))[0].order_id).toBe(two)
+})
+it('serializes pickups against cancellations without losing custody', async () => {
+  await api.ping(r)
+  const id = await ready()
+  await work()
+  await api.decide(r, (await api.offers(r))[0])
+  const [pick, cancel] = await Promise.all([
+    postStatus(id, r, 'PICKED_UP'),
+    api2.request('/api/orders/' + id + '/status', owner, { status: 'CANCELLED' }),
+  ])
+  expect([pick.status, cancel.status].sort()).toEqual([200, 409])
+  const order = await api.ok('/api/orders/' + id, owner)
+  expect(order.status).toBe(pick.status === 200 ? 'PICKED_UP' : 'CANCELLED')
+  expect(order.rider_id).toBe(pick.status === 200 ? r.id : null)
+})
+it('serializes the same event id submitted for two different orders', async () => {
+  const orders = await Promise.all([api.create(owner, store), api2.create(owner, store)])
+  const event = randomUUID()
+  const results = await Promise.allSettled(orders.map((o, i) => (i ? api2 : api).pay(o.id, event)))
+  expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1)
+  const loser = results.find((x) => x.status === 'rejected')
+  expect(loser?.reason.message).toContain('409 EVENT_CONFLICT')
+  expect(await count('select count(*)::int n from payments')).toBe(1)
+})
+it('fails readiness when there is no worker or only a stale heartbeat', async () => {
+  const check = async () => (await api.request('/health/ready')).status
+  expect(await check()).toBe(503)
+  await db.query('insert into worker_heartbeats values(gen_random_uuid(),now())')
+  expect(await check()).toBe(200)
+  await db.query("update worker_heartbeats set seen_at=now()-interval '11 seconds'")
+  expect(await check()).toBe(503)
+  await db.query('delete from worker_heartbeats')
+})
+
+it('removes disabled riders from the nearest search even if a recent fix exists', async () => {
+  await api.ping(r)
+  await api.ping(s, { ...near, lat: near.lat + 0.001 })
+  await db.query('update actors set enabled=false where id=$1', [r.id])
+  await ready()
+  await work()
+  expect(await api.offers(s)).toHaveLength(1)
+  expect((await api.request('/api/riders/' + r.id + '/offers', r)).status).toBe(401)
+})

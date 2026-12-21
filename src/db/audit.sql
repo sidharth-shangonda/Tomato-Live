@@ -36,4 +36,5 @@ SELECT order_id FROM timeline WHERE kind IN ('PAID','REFUND_REVIEW')
 SELECT o.id FROM orders o LEFT JOIN timeline h ON o.id=h.order_id GROUP BY o.id
  HAVING count(h.version)<>o.version OR max(h.version)<>o.version;
 SELECT o.id FROM orders o LEFT JOIN creation_keys k ON k.order_id=o.id WHERE k.order_id IS NULL;
+SELECT order_id FROM offers WHERE accepted_at IS NOT NULL GROUP BY order_id HAVING count(*)>1;
 COMMIT;
