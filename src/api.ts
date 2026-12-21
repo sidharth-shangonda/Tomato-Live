@@ -1,0 +1,101 @@
+import Fastify from 'fastify'
+import { randomUUID } from 'node:crypto'
+import { config, isMain, type Config } from './config.js'
+import { pool } from './db/pool.js'
+import { errors, fail } from './errors.js'
+import { docs } from './contract.js'
+import { jsonParser } from './orders/payments.js'
+import { orderRoutes } from './orders/routes.js'
+import { riderRoutes } from './riders/routes.js'
+import { Buckets } from './auth/limit.js'
+import { authorize } from './auth/tokens.js'
+import { Registry, Counter, Histogram, Gauge } from 'prom-client'
+
+export function createApi(cfg: Config, logging = false) {
+  const app = Fastify({
+    logger: logging,
+    logController: new Fastify.LogController({ disableRequestLogging: true }),
+    genReqId: () => randomUUID(),
+    bodyLimit: 32768,
+    routerOptions: { ignoreTrailingSlash: true },
+    requestTimeout: 15000,
+    ajv: { customOptions: { coerceTypes: false, removeAdditional: false, useDefaults: false } },
+  })
+  const db = pool(cfg.url)
+  const buckets = new Buckets()
+  const metrics = new Registry()
+  const latency = new Histogram({
+    name: 'tomato_http_seconds',
+    help: 'Request latency excluding open streams',
+    labelNames: ['route', 'status'],
+    registers: [metrics],
+  })
+  const clients = new Gauge({
+    name: 'tomato_streams',
+    help: 'Connected SSE clients',
+    registers: [metrics],
+  })
+  const tools = new Counter({
+    name: 'tomato_support_total',
+    help: 'Support classification',
+    labelNames: ['mode', 'reason'],
+    registers: [metrics],
+  })
+  app.addHook('onRequest', async (req, reply) => {
+    reply
+      .header('x-request-id', req.id)
+      .header('cache-control', 'no-store')
+      .header('x-content-type-options', 'nosniff')
+  })
+  app.addHook('onResponse', async (req, reply) => {
+    latency.observe(
+      { route: req.routeOptions.url ?? 'unmatched', status: reply.statusCode },
+      reply.elapsedTime / 1000,
+    )
+  })
+  errors(app)
+  jsonParser(app, cfg.payment)
+  docs(app)
+  orderRoutes(app, db, cfg, buckets)
+  riderRoutes(app, db, cfg, buckets)
+  app.get('/health/live', async () => ({ ok: true }))
+  app.get('/health/ready', async () => {
+    const { rows } = await db.query(
+      "select 1 from worker_heartbeats where seen_at>now()-interval '10 seconds' limit 1",
+    )
+    if (!rows.length) fail(503, 'WORKER_UNAVAILABLE')
+    return { ok: true }
+  })
+  app.get('/metrics', { onRequest: authorize(db, cfg.jwt, 'ADMIN') }, async (_req, reply) => {
+    const {
+      rows: [gauges],
+    } = await db.query(`select
+   (select count(*) from work where kind='DISPATCH') waiting,
+   (select count(*) from work where parked) parked,
+   (select count(*) from work where last_reason='SURGE_WAIT') surge_wait,
+   (select count(*) from offers where state='HELD') held,
+   (select count(*) from offers where state='EXPIRED') expired,
+   (select count(*) from offers where accepted_at is not null) accepted,
+   (select count(*) from fixes where seen_at>now()-interval '60 seconds') online,
+   (select count(*) from incidents where resolved_at is null) incidents,
+   (select count(*) from route_plans) batches,
+   (select coalesce(extract(epoch from now()-min(o.ready_at)),0) from orders o join work w on w.order_id=o.id where w.kind='DISPATCH') oldest_wait_seconds`)
+    const lines = Object.entries(gauges).map(([k, v]) => 'tomato_' + k + ' ' + v)
+    return reply.type(metrics.contentType).send((await metrics.metrics()) + lines.join('\n') + '\n')
+  })
+  app.addHook('onClose', async () => {
+    await db.end()
+  })
+  return app
+}
+if (isMain(import.meta.url)) {
+  const cfg = config(),
+    app = createApi(cfg, true)
+  for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => void app.close())
+  try {
+    await app.listen({ host: cfg.host, port: cfg.port })
+  } catch (error) {
+    await app.close()
+    throw error
+  }
+}
