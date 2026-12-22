@@ -28,7 +28,7 @@ export async function migrate(db: pg.Pool) {
   })
 }
 if (isMain(import.meta.url)) {
-  const db = pool(process.env.MIGRATION_DATABASE_URL || required('DATABASE_URL'))
+  const db = pool(process.env.MIGRATION_DATABASE_URL || required('DATABASE_URL'), 1, 65000)
   try {
     await migrate(db)
     console.log('Database migrations current')

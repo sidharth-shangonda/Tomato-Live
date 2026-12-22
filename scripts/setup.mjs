@@ -10,6 +10,7 @@ if (existsSync(target)) {
     'POSTGRES_PASSWORD=' + secret(),
     'APP_PASSWORD=' + secret(),
     'JWT_SECRET=' + secret(),
+    'METRICS_TOKEN=' + secret(),
     'PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test',
     'EVAL_ENABLED=true',
     'PUBLIC_PORT=3000',

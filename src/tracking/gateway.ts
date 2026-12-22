@@ -54,6 +54,10 @@ export function gateway(
         reply.header('Retry-After', '2')
         fail(429, 'STREAM_LIMIT')
       }
+      if (all.size >= cfg.streamLimit) {
+        reply.header('Retry-After', '5')
+        fail(503, 'STREAM_CAPACITY')
+      }
       reply.hijack()
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',

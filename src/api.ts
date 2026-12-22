@@ -2,7 +2,7 @@ import { gateway } from './tracking/gateway.js'
 import { support } from './support/routes.js'
 import Fastify from 'fastify'
 import { readdirSync } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { config, isMain, type Config } from './config.js'
 import { pool } from './db/pool.js'
 import { errors, fail } from './errors.js'
@@ -69,6 +69,7 @@ export function createApi(cfg: Config, logging = false, provider?: typeof fetch)
       .header('x-content-type-options', 'nosniff')
   })
   app.addHook('onResponse', async (req, reply) => {
+    if (req.routeOptions.url === '/api/orders/:id/track' && reply.statusCode === 200) return
     latency.observe(
       { route: req.routeOptions.url ?? 'unmatched', status: reply.statusCode },
       reply.elapsedTime / 1000,
@@ -87,7 +88,7 @@ export function createApi(cfg: Config, logging = false, provider?: typeof fetch)
     const result = await db
       .query(
         `select count(*)::int applied, exists(select from worker_heartbeats
-      where seen_at>now()-interval '10 seconds') worker
+      where seen_at>=pg_postmaster_start_time() and seen_at>now()-interval '10 seconds') worker
       from schema_migrations where name=any($1::text[])`,
         [migrations],
       )
@@ -96,10 +97,32 @@ export function createApi(cfg: Config, logging = false, provider?: typeof fetch)
     if (!result.rows[0].worker) fail(503, 'WORKER_UNAVAILABLE')
     return { ok: true }
   })
-  app.get('/metrics', { onRequest: authorize(db, cfg.jwt, 'ADMIN') }, async (_req, reply) => {
-    const {
-      rows: [gauges],
-    } = await db.query(`select
+  const admin = authorize(db, cfg.jwt, 'ADMIN')
+  const scrapeKey = Buffer.from(cfg.metricsToken)
+  app.get(
+    '/metrics',
+    {
+      onRequest: async (req) => {
+        const value = req.headers['x-metrics-token']
+        if (value === undefined) return admin(req)
+        if (
+          !scrapeKey.length ||
+          typeof value !== 'string' ||
+          req.headers.authorization !== undefined ||
+          Buffer.byteLength(value) !== scrapeKey.length ||
+          !timingSafeEqual(Buffer.from(value), scrapeKey)
+        )
+          fail(401, 'UNAUTHENTICATED')
+      },
+    },
+    async (_req, reply) => {
+      const pressure = db.waitingCount
+      const {
+        rows: [gauges],
+      } = await db.query(`select
+   (select count(*) from worker_heartbeats where seen_at>=pg_postmaster_start_time() and seen_at>now()-interval '10 seconds') workers,
+   (select count(*) from offers where state='HELD' and expires_at<now()-interval '5 seconds') overdue_holds,
+   (select greatest(0,extract(epoch from now()-min(run_at))) from work where not parked) due_lag_seconds,
    (select count(*) from work where kind='DISPATCH') waiting,
    (select count(*) from work where parked) parked,
    (select count(*) from work where last_reason='SURGE_WAIT') surge_wait,
@@ -110,9 +133,17 @@ export function createApi(cfg: Config, logging = false, provider?: typeof fetch)
    (select count(*) from incidents where resolved_at is null) incidents,
    (select count(*) from route_plans) batches,
    (select coalesce(extract(epoch from now()-min(o.ready_at)),0) from orders o join work w on w.order_id=o.id where w.kind='DISPATCH') oldest_wait_seconds`)
-    const lines = Object.entries(gauges).map(([k, v]) => 'tomato_' + k + ' ' + v)
-    return reply.type(metrics.contentType).send((await metrics.metrics()) + lines.join('\n') + '\n')
-  })
+      const lines = Object.entries({
+        ...gauges,
+        pool_waiting: pressure,
+        pool_connections: db.totalCount,
+        pool_idle: db.idleCount,
+        rss_bytes: process.memoryUsage.rss(),
+        stream_limit: cfg.streamLimit,
+      }).map(([k, v]) => 'tomato_' + k + ' ' + v)
+      return reply.type(metrics.contentType).send((await metrics.metrics()) + lines.join('\n') + '\n')
+    },
+  )
   app.addHook('onClose', async () => {
     await db.end()
   })

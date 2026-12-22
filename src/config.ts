@@ -19,7 +19,12 @@ export function config() {
     payment = required('PAYMENT_WEBHOOK_SECRET')
   if (Buffer.byteLength(jwt) < 32 || jwt === payment)
     throw Error('Use an independent JWT secret of at least 32 bytes')
+  const metricsToken = process.env.METRICS_TOKEN?.trim() || ''
+  if (metricsToken && (!/^[a-f0-9]{64}$/.test(metricsToken) || [jwt, payment].includes(metricsToken)))
+    throw Error('Use a separate 32-byte lowercase hex METRICS_TOKEN')
   return {
+    metricsToken,
+    streamLimit: numberSetting('SSE_MAX_STREAMS', 1000, 50000),
     url: required('DATABASE_URL'),
     host: process.env.HOST ?? '127.0.0.1',
     port: numberSetting('PORT', 3000, 65535),

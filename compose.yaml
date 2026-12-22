@@ -54,6 +54,8 @@ services:
     environment:
       <<: *common
       EVAL_ENABLED: "${EVAL_ENABLED:-false}"
+      METRICS_TOKEN: "${METRICS_TOKEN:-}"
+      SSE_MAX_STREAMS: "${SSE_MAX_STREAMS:-1000}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       SUPPORT_MODEL: "${SUPPORT_MODEL:-}"
       SUPPORT_TIMEOUT_MS: "${SUPPORT_TIMEOUT_MS:-2500}"
@@ -69,6 +71,17 @@ services:
     <<: *runtime
     environment: *common
     command: ["node", "dist/src/worker.js"]
+
+  monitor:
+    <<: *runtime
+    profiles: ["monitoring"]
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      MONITOR_BASE_URL: http://api:3000
+      METRICS_TOKEN: "${METRICS_TOKEN:-}"
+    command: ["node", "dist/src/monitor.js"]
 
   verify:
     profiles: ["tools"]

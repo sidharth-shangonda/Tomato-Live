@@ -983,7 +983,8 @@ paths:
       description: Owner only. Initial snapshot, then status, location and eta events, each data object conforms
         to Snapshot. Reconnect always replaces with current snapshot, even with Last-Event-ID. Heartbeats are
         comments. Terminal event then close. Errors before stream use JSON. No writes. At most eight open streams
-        per customer per API instance.
+        per customer per API instance. The instance limit defaults to 1,000 streams. A full instance
+        returns 503 STREAM_CAPACITY with Retry-After.
       x-roles:
       - CUSTOMER
       security:
@@ -1286,8 +1287,10 @@ paths:
     get:
       operationId: getMetrics
       summary: Read Prometheus metrics
+      description: An admin JWT or a separate metrics-only token when configured. Send only one credential.
       security:
       - bearer: []
+      - monitoring: []
       x-roles:
       - ADMIN
       responses:
@@ -1317,6 +1320,10 @@ paths:
                 type: object
 components:
   securitySchemes:
+    monitoring:
+      type: apiKey
+      in: header
+      name: X-Metrics-Token
     bearer:
       type: http
       scheme: bearer

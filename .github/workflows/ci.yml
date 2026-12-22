@@ -32,6 +32,7 @@ jobs:
           docker compose --env-file .env.compose up --wait --wait-timeout 180 --scale worker=2 api worker
           curl -fsS http://127.0.0.1:3000/health/ready
           curl -fsS http://127.0.0.1:3000/docs/openapi.json >/dev/null
+          docker compose --env-file .env.compose run --rm --no-deps monitor node dist/src/monitor.js --once
       - name: Check transactions, roles, dispatch, tracking and support
         run: |
           docker compose --env-file .env.compose run --rm verify npm test
@@ -42,6 +43,10 @@ jobs:
           docker compose --env-file .env.compose exec -T api npm run audit
       - name: Run a short simulation against an isolated PostGIS schema
         run: docker compose --env-file .env.compose run --rm verify npm run simulate -- --orders=24 --riders=10 --seconds=8 --drain=30
+      - name: Exercise full order lifecycles and simultaneous tracking
+        run: |
+          docker compose --env-file .env.compose run --rm verify npm run endurance -- --orders=500
+          docker compose --env-file .env.compose run --rm verify npm run streams -- --clients=30
       - name: Show service diagnostics on failure
         if: failure()
         run: docker compose --env-file .env.compose logs --tail 100

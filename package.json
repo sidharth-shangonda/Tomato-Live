@@ -20,7 +20,11 @@
     "smoke": "node dist/simulator/smoke.js",
     "setup:compose": "node scripts/setup.mjs",
     "dev": "npm run build && npm run migrate && node scripts/dev.mjs",
-    "evaluate": "node dist/simulator/evaluate.js"
+    "evaluate": "node dist/simulator/evaluate.js",
+    "endurance": "node dist/simulator/endurance.js",
+    "streams": "node dist/simulator/streams.js",
+    "recovery": "node dist/simulator/recovery.js",
+    "monitor": "node dist/src/monitor.js"
   },
   "dependencies": {
     "@prometheus-io/client": "0.16.1",

@@ -1,6 +1,6 @@
 import type pg from 'pg'
 import type { Config } from '../config.js'
-import { tx, sqlCode } from '../db/pool.js'
+import { tx, sqlCode, transient } from '../db/pool.js'
 
 type Job = { id: string; generation: string; kind: 'DISPATCH' | 'EXPIRE' }
 export async function processOne(db: pg.Pool, cfg: Config) {
@@ -52,7 +52,8 @@ export async function processOne(db: pg.Pool, cfg: Config) {
       return true
     })
   } catch (err) {
-    if (claimed) {
+    // Contention or a lost database connection is not evidence of a corrupt job.
+    if (claimed && (!transient(err) || sqlCode(err) === '57014')) {
       const job: Job = claimed
       await tx(db, async (c) => {
         await c.query('select id from orders where id=$1 for update', [job.id])

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { sqlCode } from './db/pool.js'
+import { sqlCode, transient } from './db/pool.js'
 export class HttpError extends Error {
   constructor(
     readonly statusCode: number,
@@ -31,10 +31,7 @@ export function errors(app: FastifyInstance) {
       )
     else if (['23505', '23514', '23503'].includes(code ?? '')) e = new HttpError(409, 'CONFLICT')
     else {
-      const temporary =
-        /^(08|40|53|57|55P03|ECONN|EPIPE|ETIMEDOUT)/.test(code ?? '') ||
-        /timeout|connection terminated/i.test(err.message)
-      e = temporary ? new HttpError(503, 'UNAVAILABLE') : new HttpError(500, 'INTERNAL')
+      e = transient(err) ? new HttpError(503, 'UNAVAILABLE') : new HttpError(500, 'INTERNAL')
       req.log.error({ code: code ?? err.name, route: req.routeOptions.url }, 'request failed')
     }
     if (reply.raw.headersSent) {
