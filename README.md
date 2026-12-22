@@ -23,21 +23,32 @@ All seven mandatory backend areas, the three evaluation hooks and three bonus fe
 | Bonuses | Feasible two-order routes, faster queue retries in high demand and rate limits. | [Route planner](src/dispatch/route.ts) · [Buckets](src/auth/limit.ts) · [SQL](migrations/002_dispatch.sql) |
 | Operations | Docker, migrations, bounded database reads, protected metrics, local alerts, restore and crash recovery. | [Compose](compose.yaml) · [Monitor](src/monitor.ts) · [Runbook](docs/operations.md) |
 
-**Deployment status** — The API runs locally and in temporary CI environments. The [selected DigitalOcean deployment](docs/operations.md#hosting-decision) is prepared and remains unprovisioned. The optional hosted model adapter has been tested with simulated provider responses. The local classifier and order tools run without an external key.
+## Public evaluation status
+
+**A permanent public API URL is still pending.** On 22 December 2026 all three hooks passed through a temporary public HTTPS tunnel to an isolated evaluation instance. That URL expires. Availability through 31 January 2027 requires an authorized, always-on host. The [free hosting decision and launch steps](docs/operations.md#hosting-decision) cover account requirements, PostGIS, TLS, health checks and the no-spend limit.
+
+| Evaluation hook | Observed over public HTTPS |
+|---|---|
+| `POST /api/eval/actors` | Created 100 riders, 10 restaurants and 200 customers. The client verified IDs, tokens, capacities and exact response keys. |
+| `GET /api/riders/:id/offers` | First offer observed at 1.432 s, still present at 25 s. Replacement at 31.423 s. The expired acceptance returned 409. Eight parallel replacement accepts led to one assignment. |
+| `POST /api/payments/webhook` | A modified signed body returned 401. Five concurrent submissions of the correctly signed event succeeded without a duplicate payment effect. |
+
+The [HTTPS report](docs/benchmarks/public-preview.json) covers two paid deliveries, owner-only live tracking, GPS and ETA changes, support using local tools, terminal stream closure and zero violations across 15 checks. The [external health workflow](.github/workflows/public-health.yml) remains inactive until the stable origin is configured. The hosted AI adapter has been tested with simulated responses.
 
 ## Evaluator audit · 22 December 2026
 
-The suite grew from 59 tests to 78 during the evaluator review. Seven [operations tests](tests/operations.test.ts) bring the total to **85 passing tests** across six suites. An independent [HTTP client](simulator/evaluate.ts) exercises the published contract without database access, mocked requests or clock adjustments. These are project tests, separate from the competition’s private evaluator.
+The backend has **89 passing tests** across six suites. The latest cases cover [single-container startup and shutdown](tests/operations.test.ts) and [empty requests forwarded by proxies](tests/evaluator.test.ts). An independent [HTTP client](simulator/evaluate.ts) exercises the published contract without database access, mocked requests or clock adjustments. These are project tests, separate from the competition’s private evaluator.
 
 | What the review found | Fix and verification |
 |---|---|
+| A public proxy converted an empty acceptance POST to a chunked body. The API returned 415. | Accept a zero-byte, untyped chunked decision only for accept and decline. Reject untyped data and maintain strict webhook validation. The public smoke test then passed. |
 | Malformed identifiers and timestamps could return 500. Router errors could omit the request ID. | Validate inputs before database access, reject ambiguous authorization and keep a consistent error body. [API checks](tests/evaluator.test.ts) |
 | Floating-point conversion could round a fractional payment to an order’s exact total. | Check decimal precision on the signed bytes. Reject malformed Unicode and preserve exact integer exponents. [Payment parser](src/orders/payments.ts) |
 | A replayed GPS ID could replace a newer fix. A rider moving into range could miss the next dispatch opportunity. | Remember 256 accepted ping IDs per rider and wake nearby waiting orders on movement. [Migration](migrations/006_fix_replays_and_supply.sql) |
 | Delayed GPS could appear fresh. Support could imply movement without recent evidence. | Use both observation and receipt time for freshness. Return verified locations, withhold stale estimates and limit open SSE streams to eight per customer per API instance. [Tracking](src/tracking/) · [Support](src/support/) |
 | The previous audit could miss mismatched history, missing delivery proof and unreconciled cancellations. | Check all three explicitly. Require observed SSE snapshots and terminal updates in simulations that complete deliveries. [Audit SQL](src/db/audit.sql) · [Simulator](simulator/run.ts) |
 
-**Real-time expiry check.** The [recorded HTTP run](docs/benchmarks/evaluator.json) created 100 riders, 10 restaurants and 200 customers. Two riders went online. The nearest rider’s offer appeared after 207 ms and was still available at 25 seconds. The second rider’s offer appeared after 30.207 seconds. The original accept returned 409. Eight concurrent accepts on the replacement led to one assigned rider and a delivered order. The client also verified five submissions of one payment event, order ownership, a GPS change, ETA updates and stream closure.
+**Local expiry check.** The [recorded loopback run](docs/benchmarks/evaluator.json) observed the first offer at 207 ms and the replacement at 30.207 seconds. The public results above include the additional network and proxy latency. Both runs used real clocks and the same HTTP client.
 
 Run `npm run evaluate` against a running, isolated evaluation instance after building. It creates synthetic data and takes at least 30 seconds. The [audit record](docs/validation.md) explains the workloads, results and remaining limits.
 
@@ -124,7 +135,7 @@ The [design notes](docs/architecture.md) explain the data model, race scenarios,
 | [300 concurrent customer streams](docs/benchmarks/streams.json) | 600 GPS and ETA updates, 24.86 ms p95 from ping request to frame. All 30 reconnects received fresh snapshots. All 300 deliveries closed their streams, leaving zero open. |
 | [Network interruption and database crash](docs/benchmarks/recovery.json) | Liveness stayed at 200. Readiness returned 503 on failure. The worker, API and both listeners recovered in 1.526 s after network restoration and 1.535 s through the database restart. Both paid orders were delivered once. |
 
-The [verification record](docs/validation.md) describes the workload, the connection ramp and the limits of the measurements. The public HTTPS path and performance on the proposed host remain unverified.
+The [verification record](docs/validation.md) describes the workload, the connection ramp and the limits of the measurements. Repeat the checks on the final host before submitting the URL.
 
 ### Moving riders, saturation and failures
 

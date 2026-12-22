@@ -16,12 +16,13 @@ The [README](README.md) tracks feature coverage, the [architecture guide](docs/a
 | 8 · Evaluator audit | Regression fixes, real-clock reassignment, 15 consistency checks and a 50,000-interval history fixture | [Audit results](docs/validation.md) · [HTTP client](simulator/evaluate.ts) |
 | 9 · Load and failures | Whole-order HTTP workload, 300 tracking streams, a TCP interruption and an immediate PostgreSQL shutdown in a disposable cluster | [Endurance](simulator/endurance.ts) · [Streams](simulator/streams.ts) · [Recovery](simulator/recovery.ts) |
 | 10 · Operations | Database read deadlines, reconnect probes, instance stream cap, health and metrics sampling, local alerts and recovery records | [Implementation](https://github.com/sidharth-shangonda/Tomato-Live/commit/28039c0) · [Alert guide](docs/operations.md#running-the-monitor) |
+| 11 · Public HTTPS rehearsal | Tested the managed entry point, three evaluation hooks, tracking and delivery through a temporary tunnel. Fixed empty chunked accept and decline requests. | [Implementation](https://github.com/sidharth-shangonda/Tomato-Live/commit/468e18c) · [Report](docs/benchmarks/public-preview.json) |
 
 ## Before public evaluation
 
-1. **Provision only after budget approval.** Use the [selected configuration](docs/operations.md#hosting-decision) or an existing equivalent host. Configure a hostname and synthetic credentials.
+1. **Keep the deployment free.** Authorize a [verified free host](docs/operations.md#hosting-decision), check remaining quota and use independent synthetic credentials. Leave paid upgrades disabled.
 2. **Verify the release on the host.** Start the Compose services, check TLS, test SSE over the public proxy and run a synthetic order. Run load tests on a separate staging database and record host CPU, memory and queue age.
-3. **Check recovery and monitoring.** Confirm off-host backups, test restore, verify alerts for unavailable workers, parked work and disk usage, then record the deployed commit and public URL.
+3. **Check recovery and monitoring.** Set `TOMATO_PUBLIC_URL` after successful verification. Run the external health workflow, confirm backup and recovery arrangements, and record the deployed commit and public URL. Maintain the host through 31 January 2027.
 4. **Decide whether to enable hosted inference.** The local model works without paid inference. If a hosted model is enabled, test it with synthetic questions, provider timeouts and a defined spend limit.
 5. **Keep the deployment isolated.** Preserve the exact evaluation hook and mock secret throughout the authorized evaluation period. Disable test actor creation before any reuse outside that environment.
 

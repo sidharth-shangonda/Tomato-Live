@@ -8,6 +8,8 @@ A rider with two slots can hold at most two simultaneous offers or orders, inclu
 
 A single TypeScript codebase produces two independently runnable processes. Fastify handles commands, reads, authentication and SSE. A worker claims due jobs, looks for riders, expires offers, repairs missing jobs and records its heartbeat. PostgreSQL owns identity, payments, order state, the queue and capacity. This keeps the transaction boundary within one database. PostGIS adds indexed geographic queries. A separate queue broker would introduce another write that would have to survive a crash between the order commit and publication.
 
+The [free hosting profile](operations.md#hosting-decision) uses the same API and worker in one Node.js container with separate pools and notification sessions. It saves a service allocation and shares a failure domain. Restarting that container pauses both HTTP handling and dispatch until startup succeeds. Durable jobs and reservations stay in the private PostgreSQL database. The Compose profile still runs independent worker processes.
+
 ### Logical data model
 
 ```mermaid

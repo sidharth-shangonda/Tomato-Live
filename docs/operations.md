@@ -20,17 +20,46 @@ flowchart LR
 
 ## Hosting decision
 
-**Selected for evaluation** — a DigitalOcean Basic regular Droplet in Bangalore, Linux amd64, one shared vCPU, 2 GiB RAM and 50 GiB SSD. Run the same Compose layout used in CI, with Caddy in front of one API process, two workers and a private PostGIS database. Confirm stock and run a staging load test before relying on this size. Single-host operation requires patching, database backups and manual recovery. No resource has been purchased.
+**Recommended for the no-spend window through 31 January 2027** — one always-on Northflank Developer Sandbox service running the API and worker, plus one private PostGIS database. This fits the advertised resource counts. Northflank requires a verified payment method even on Sandbox. Proceed only with a verified free team, sufficient remaining quota and a zero-cost resource estimate. The account must stay on Sandbox. No persistent provider has been provisioned. Free availability is best effort.
+
+If card verification is unavailable, the strongest alternative for an eligible full-time student is Azure for Students with its spending limit intact. It requires academic verification. Use the existing Compose deployment on a Linux VM only after confirming the remaining credit covers the VM, disk, public IP and bandwidth through January. The earlier paid Droplet proposal is outside the current budget.
 
 | Option reviewed | Fit for this service |
 |---|---|
-| [DigitalOcean Basic](https://www.digitalocean.com/pricing/droplets) | The published bundle costs $0.01786 per hour with a $12 monthly cap. Weekly percentage-based backups add 20%. It runs the tested service layout without requiring a separate managed worker or database contract. |
+| [Northflank Sandbox](https://northflank.com/pricing) | Advertises always-on workloads, two services, two jobs and one database within $20 of free resources per month. Its [PostgreSQL documentation](https://northflank.com/docs/v1/application/databases-and-persistence/deploy-databases-on-northflank/deploy-postgresql-on-northflank) lists PostGIS. Confirm it can be enabled for the selected database before launch. |
+| [Azure for Students](https://azure.microsoft.com/en-gb/pricing/offers/ms-azr-0170p) | Eligible students can obtain $100 of credit for 12 months without a card. [Services stop when credits expire or run out](https://learn.microsoft.com/en-us/azure/cost-management-billing/manage/azurestudents-subscription-disabled). Check the actual balance and expiry. Avoid any pay-as-you-go upgrade. |
+| [Oracle Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) | A VM can run the stack, but limited capacity and possible reclamation of idle instances are material risks for a low-traffic evaluation. |
 | [Render free services](https://render.com/docs/free) | The web instance sleeps after 15 idle minutes and the free database expires after 30 days. That is shorter than the planned evaluation window. |
-| [Railway Hobby](https://docs.railway.com/pricing/plans) | $5 per month includes $5 of usage. Actual usage of the always-on processes and storage determines the total. A fixed bundle makes the initial evaluation budget easier to estimate. |
+| [Koyeb Free](https://www.koyeb.com/docs/run-and-scale/scale-to-zero) | The instance scales to zero after one hour without traffic, interrupting background dispatch. |
+| Temporary HTTPS tunnels | [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) lack SSE support. [localhost.run](https://localhost.run/docs/faq) rotates free hostnames. [Pinggy Free](https://pinggy.io/) permits a one-hour test. None provides the required stable origin. |
 
-For a conservative estimate starting 22 December 2026 IST, allow 246 billable hours before January UTC and a full January monthly cap. Using the published rate, `(246 × $0.01786 + $12) × 1.20 ≈ $19.67` through 31 January 2027. This estimate excludes taxes, domain registration, excess transfer, separate backup storage and any hosted AI charges. Recheck provider pricing when provisioning. The server would keep incurring charges until removed.
+### Launch on a free Northflank team
 
-## Host an evaluation environment
+1. Complete the [CLI browser login](https://northflank.com/docs/v1/api/use-the-cli) or sign into the dashboard. Check the team is on Developer Sandbox, review any existing resource usage and create a dedicated evaluation project if the free project slot is available. Stop if any step requires a paid plan or charge. Keep the database private.
+2. Add PostgreSQL with PostGIS on a free plan in the project. Prefer PostgreSQL 17. Check that `SELECT name,default_version FROM pg_available_extensions WHERE name='postgis'` returns a row. Enable the extension with a database owner if the application role cannot. The migrations use raw PostgreSQL connections with session-scoped LISTEN. Avoid a transaction-pooling URL.
+3. Follow the [Node deployment guide](https://northflank.com/guides/how-to-deploy-a-nodejs-application) for linking `POSTGRES_URI` to `DATABASE_URL` in a runtime secret group. Generate an independent `JWT_SECRET` with `openssl rand -hex 32`. For protected monitoring generate another value as `METRICS_TOKEN`. Keep credentials out of build arguments and Git. Set `PAYMENT_WEBHOOK_SECRET` to the published mock value `whsec_aiopen_r2_test`, `EVAL_ENABLED=true`, `HOST=0.0.0.0` and `PORT=3000`. Leave `OPENAI_API_KEY` empty.
+4. Create one combined service from [the public Git repository](https://github.com/sidharth-shangonda/Tomato-Live) using the root Dockerfile, one free replica and the runtime command `node dist/src/managed.js`. Confirm the build revision before release and disable unattended changes during judging. The [entry point](../src/managed.ts) applies checksum-verified migrations under the database advisory lock and starts one worker loop and the API with separate pools. They restart together. The default Docker command starts only the API because Compose provides the other processes separately.
+5. Publish only HTTP port 3000. Northflank [assigns a hostname and TLS certificate](https://northflank.com/docs/v1/application/network/configure-ports). Configure [HTTP probes](https://northflank.com/docs/v1/application/observe/configure-health-checks) on `/health/live` for liveness and `/health/ready` for readiness. Allow startup time for the initial migrations. Route traffic only once readiness returns 200.
+6. Verify the issued origin from outside the service. Run write tests once on a fresh evaluation instance with synthetic actors, then run `npm run audit` inside the deployed container. Keep the mock secret in the test client environment. Record the actual origin and release revision only after the tests pass.
+
+```sh
+export TOMATO_PUBLIC_URL="https://$ISSUED_HOSTNAME"
+export SMOKE_BASE_URL="$TOMATO_PUBLIC_URL"
+export PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test
+npm ci
+npm run build
+npm run probe
+npm run evaluate
+npm run smoke
+```
+
+### Availability through 31 January 2027
+
+Set the repository Actions variable `TOMATO_PUBLIC_URL` to the verified HTTPS origin, without any keys or path. Run [Public API health](../.github/workflows/public-health.yml) manually once. The scheduled job is disabled when the variable is empty. It checks liveness, readiness, OpenAPI and unauthorized rider access at minutes 13 and 43 of each hour in December and January. Scheduled network checks stop at 00:00 UTC on 1 February 2027, covering all of 31 January in India and UTC. Disable the workflow or remove the variable after judging.
+
+The probe retries a failed check once and exits unsuccessfully on a second failure. It performs no synthetic writes. Check GitHub Actions failures and provider events, verify quota and database free space regularly, and keep a private backup. [Standard GitHub-hosted runners are free for public repositories](https://docs.github.com/en/actions/concepts/billing-and-usage). [Scheduled runs can be delayed or dropped](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). A successful check establishes availability at the observation time only. The provider’s liveness checks handle restarts. The workflow neither provisions infrastructure nor guarantees future uptime.
+
+## Host an evaluation environment on an existing VM
 
 1. Use a Linux amd64 server with Docker Engine, Compose v2 and Node.js 22.16+ for the setup script. Point the chosen DNS name to that machine. Allow inbound TCP 80 and 443 and restrict administrative access. Keep PostgreSQL private.
 2. Clone the intended Git commit. Run `npm run setup:compose` in the checkout. Back up the generated `.env.compose` securely. The setup script leaves an existing file intact. Use a separate checkout and volume for each environment. Set `DOMAIN` to your DNS name without a scheme or path.

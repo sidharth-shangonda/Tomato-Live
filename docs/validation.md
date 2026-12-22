@@ -1,6 +1,6 @@
 # Verification record
 
-The checked-in reports are observations from a local development machine on 22 December 2026 IST. The four moving, saturation and fault reports include the admission cutoff and the state after a bounded drain. The other reports measure specific HTTP, load and recovery scenarios. All use synthetic data. The competition evaluator and a public deployment have yet to run.
+The reports use synthetic data from 22 December 2026 IST. The four moving, saturation and fault reports include the admission cutoff and the state after a bounded drain. The public preview used a temporary HTTPS tunnel to the local backend. The remaining measured workloads ran on loopback. A persistent host and the competition’s own evaluation are pending.
 
 ## Reproducing the results
 
@@ -20,7 +20,7 @@ npm run streams -- --clients=300
 PG_BIN="$(pg_config --bindir)" npm run recovery
 ```
 
-The local suite passed **85 tests in six files**. The [GitHub run for 28039c0](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51082611172) built the Docker targets, started an API and two workers, ran the monitor probe and tested against PostgreSQL and PostGIS. It passed the HTTP evaluation, delivery smoke test, database audit, a 24-order simulation, 500 accelerated deliveries and 30 concurrent tracking clients. The full workloads below are separate local experiments. The [recovery drill](operations.md#recovery) requires a native non-root PostgreSQL installation with PostGIS.
+The local suite passed **89 tests in six files**. [GitHub Actions also passed on 468e18c](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51091729820). The [workflow](../.github/workflows/ci.yml) builds the Docker targets, starts an API and two workers, runs the monitor probe and tests against PostgreSQL and PostGIS. It checks the HTTP evaluation, delivery smoke test, database audit, a 24-order simulation, 500 accelerated deliveries and 30 concurrent tracking clients. The full workloads below are separate local experiments. The [recovery drill](operations.md#recovery) requires a native non-root PostgreSQL installation with PostGIS.
 
 ### Test coverage
 
@@ -51,6 +51,14 @@ A separate native backup rehearsal used `pg_dump -Fc` and `pg_restore` into an e
 With the application and workers running, set `EVAL_ENABLED=true` on the API and run `npm run evaluate` from a built checkout. The default is loopback. Set `SMOKE_BASE_URL` only for an authorized, isolated deployment. The client writes synthetic data and uses the configured mock webhook secret. It measures from just before sending READY, including polling and HTTP overhead. It checks that the first offer is still present at 25 seconds, then observes the replacement from 30 seconds onward. The database-level expiry tests separately cover the exact comparison and a blocked acceptance crossing the deadline.
 
 The [recorded run](benchmarks/evaluator.json) observed the initial offer at 207 ms and the replacement at 30,207 ms, with 74 JSON requests. It observed an HTTP 409 for the late accept, retried the replacement eight times concurrently and finished with a terminal delivery event. The independent check brings only two seeded riders online for deterministic distance ranking. The four workload runs below exercise all 100 riders.
+
+### Public HTTPS rehearsal
+
+The [public report](benchmarks/public-preview.json) used the [managed entry point](../src/managed.ts) with one dispatch loop and a new schema in the local PostGIS benchmark database. The two clients used a temporary Pinggy HTTPS origin. The URLs and tokens are omitted because the hostnames are short-lived and the identities belong to the test instance.
+
+An initial localhost.run tunnel timed out while reading the OpenAPI document. Through Pinggy the full evaluator passed with JSON decisions, but a separate smoke test using a bodyless accept returned HTTP 415. Request framing showed that `Content-Length: 0` had become `Transfer-Encoding: chunked` without a media type. The [parser](../src/orders/payments.ts) now checks for a truly empty untyped stream on rider decisions. Tests cover accept, decline, nonempty payloads, unsupported media types, GPS and payment requests.
+
+After the fix the full managed run used 72 JSON requests in the evaluator. The first and replacement offers were observed at 1,432 and 31,423 ms. The late acceptance was rejected, all eight parallel replacement decisions succeeded and the owner received an updated location, changed ETA and final stream closure. The independent smoke test completed a second delivery using the bodyless decision. Both orders were paid and delivered, the queue was empty and all 15 database checks returned zero. The external read-only probe also passed. This validates proxy compatibility during the test window. The final host still needs its own evidence.
 
 ## Load and recovery
 

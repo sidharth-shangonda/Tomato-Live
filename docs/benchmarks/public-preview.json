@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-22",
+  "transport": "Temporary Pinggy HTTPS tunnel to isolated local PostgreSQL and managed Node API with one dispatch loop",
+  "persistent_host": false,
+  "evaluator": {
+    "ok": true,
+    "actors": {
+      "riders": 100,
+      "restaurants": 10,
+      "customers": 200
+    },
+    "active_riders": 2,
+    "json_requests": 72,
+    "first_offer_observed_ms": 1432,
+    "replacement_offer_observed_ms": 31423,
+    "original_present_at_25s": true,
+    "stale_accept_http": 409,
+    "concurrent_accepts": 8,
+    "payment_event_posts": 5,
+    "sse_location_change": true,
+    "terminal_stream_closed": true,
+    "support": "LOCAL_TOOLS",
+    "final_status": "DELIVERED"
+  },
+  "smoke": {
+    "ok": true,
+    "status": "DELIVERED",
+    "tracking": "terminal",
+    "support": "LOCAL_TOOLS"
+  },
+  "after": {
+    "counts": {
+      "orders": 2,
+      "delivered": 2,
+      "pending": 0,
+      "paid": 2
+    },
+    "checks": {
+      "order_overlap": 0,
+      "slot_overlap": 0,
+      "over_capacity": 0,
+      "expired_accept": 0,
+      "payment_gate": 0,
+      "queue_or_custody": 0,
+      "historical_overlap": 0,
+      "illegal_transition": 0,
+      "duplicate_payment": 0,
+      "missing_history": 0,
+      "missing_key": 0,
+      "duplicate_assignment": 0,
+      "status_history": 0,
+      "delivery_proof": 0,
+      "refund_state": 0
+    }
+  }
+}
