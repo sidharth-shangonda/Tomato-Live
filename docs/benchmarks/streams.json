@@ -1,0 +1,44 @@
+{
+  "workload": "Distinct customer SSE streams over loopback HTTP",
+  "workers": 2,
+  "riders": 150,
+  "observed_concurrency": [
+    100,
+    300
+  ],
+  "reconnections": 30,
+  "snapshot_ms": {
+    "n": 330,
+    "p50": 5.95,
+    "p95": 8.9,
+    "p99": 9.32,
+    "max": 9.54
+  },
+  "gps_request_to_frame_ms": {
+    "n": 600,
+    "p50": 16.49,
+    "p95": 24.86,
+    "p99": 26.95,
+    "max": 28.01
+  },
+  "terminal_frames": 300,
+  "closed_on_delivery": 300,
+  "remaining_streams": 0,
+  "violations": {
+    "order_overlap": 0,
+    "slot_overlap": 0,
+    "over_capacity": 0,
+    "expired_accept": 0,
+    "payment_gate": 0,
+    "queue_or_custody": 0,
+    "historical_overlap": 0,
+    "illegal_transition": 0,
+    "duplicate_payment": 0,
+    "missing_history": 0,
+    "missing_key": 0,
+    "duplicate_assignment": 0,
+    "status_history": 0,
+    "delivery_proof": 0,
+    "refund_state": 0
+  }
+}

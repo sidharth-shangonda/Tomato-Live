@@ -1,0 +1,166 @@
+{
+  "ok": true,
+  "run": "run_0dd5da11f49345449d0fd85685fb6883",
+  "mode": "moving",
+  "orders": 200,
+  "riders": 100,
+  "seed": 42,
+  "workers": 2,
+  "admission_seconds": 60,
+  "elapsed_ms": 66930,
+  "at_window": {
+    "total": 200,
+    "completed": 178,
+    "cancelled": 0,
+    "waiting": 0,
+    "held": 2,
+    "active": 20,
+    "ever_assigned": 198,
+    "expired": 0,
+    "payments": 200,
+    "parked": 0
+  },
+  "violations_at_window": {
+    "order_overlap": 0,
+    "slot_overlap": 0,
+    "over_capacity": 0,
+    "expired_accept": 0,
+    "payment_gate": 0,
+    "queue_or_custody": 0,
+    "historical_overlap": 0,
+    "illegal_transition": 0,
+    "duplicate_payment": 0,
+    "missing_history": 0,
+    "missing_key": 0,
+    "duplicate_assignment": 0,
+    "status_history": 0,
+    "delivery_proof": 0,
+    "refund_state": 0
+  },
+  "after_drain": {
+    "total": 200,
+    "completed": 200,
+    "cancelled": 0,
+    "waiting": 0,
+    "held": 0,
+    "active": 0,
+    "ever_assigned": 200,
+    "expired": 0,
+    "payments": 200,
+    "parked": 0
+  },
+  "violations": {
+    "order_overlap": 0,
+    "slot_overlap": 0,
+    "over_capacity": 0,
+    "expired_accept": 0,
+    "payment_gate": 0,
+    "queue_or_custody": 0,
+    "historical_overlap": 0,
+    "illegal_transition": 0,
+    "duplicate_payment": 0,
+    "missing_history": 0,
+    "missing_key": 0,
+    "duplicate_assignment": 0,
+    "status_history": 0,
+    "delivery_proof": 0,
+    "refund_state": 0
+  },
+  "peak_sampled_slots": 24,
+  "peak_sampled_routes": 10,
+  "pings": 1400,
+  "periodic_pings_per_second": 19.42,
+  "worker_poll_ms": 80,
+  "radius_m": 5000,
+  "surge_enabled": true,
+  "batch_enabled": true,
+  "duplicate_accept_requests": 40,
+  "ignored_offers": 0,
+  "worker_kills": 0,
+  "replayed_webhooks": 29,
+  "http": {
+    "200": 9362,
+    "201": 220
+  },
+  "verified_conflicts": {},
+  "errors": [],
+  "error_count": 0,
+  "api_ms": {
+    "samples": 9582,
+    "p50": 0.86,
+    "p95": 17.75,
+    "p99": 45.28
+  },
+  "by_route_ms": {
+    "POST /api/eval/actors": {
+      "samples": 1,
+      "p50": 53.77,
+      "p95": 53.77,
+      "p99": 53.77
+    },
+    "POST /api/riders/:id/location": {
+      "samples": 1400,
+      "p50": 11.35,
+      "p95": 86.19,
+      "p99": 100.05
+    },
+    "GET /api/riders/:id/offers": {
+      "samples": 6692,
+      "p50": 0.74,
+      "p95": 2.08,
+      "p99": 4.53
+    },
+    "POST /api/orders": {
+      "samples": 220,
+      "p50": 1,
+      "p95": 2.55,
+      "p99": 5.84
+    },
+    "POST /api/payments/webhook": {
+      "samples": 229,
+      "p50": 0.7,
+      "p95": 2.06,
+      "p99": 4.8
+    },
+    "POST /api/orders/:id/status": {
+      "samples": 800,
+      "p50": 1.42,
+      "p95": 4.18,
+      "p99": 8.44
+    },
+    "POST /api/riders/:id/offers/:id/accept": {
+      "samples": 240,
+      "p50": 1.45,
+      "p95": 4.09,
+      "p99": 8.21
+    }
+  },
+  "ready_to_offer_ms": {
+    "samples": 200,
+    "p50": 31.33,
+    "p95": 76.49,
+    "p99": 84.88
+  },
+  "ready_to_accept_ms": {
+    "samples": 200,
+    "p50": 496.83,
+    "p95": 998.08,
+    "p99": 1017.02
+  },
+  "sse_snapshots": 12,
+  "sse_terminals": 12,
+  "sse_location_ms": {
+    "samples": 13,
+    "p50": 15,
+    "p95": 26,
+    "p99": 26
+  },
+  "sampled_queue_lag_ms": {
+    "samples": 133,
+    "p50": 0,
+    "p95": 21.38,
+    "p99": 23.14
+  },
+  "api_and_simulator_peak_rss_bytes": 153878528,
+  "api_and_simulator_cpu_seconds": 8.724343
+}

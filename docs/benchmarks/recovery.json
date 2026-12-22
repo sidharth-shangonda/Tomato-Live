@@ -1,0 +1,40 @@
+{
+  "workload": "Disposable PostgreSQL, loopback TCP proxy, live API and worker",
+  "silent_link_503_ms": 7003,
+  "tcp_drop_ready": 503,
+  "db_offline_ready": 503,
+  "live_during_failures": 200,
+  "link_restore_to_ready_and_listeners_ms": 1526,
+  "crash_through_ready_and_listeners_ms": 1535,
+  "preserved_offer": true,
+  "uncommitted_write_rolled_back": true,
+  "recovered_queue": true,
+  "reconnected_tracking": {
+    "snapshot": true,
+    "location": true,
+    "terminal": true
+  },
+  "counts": {
+    "delivered": 2,
+    "queued": 0,
+    "assignments": 2,
+    "paid": 2
+  },
+  "violations": {
+    "order_overlap": 0,
+    "slot_overlap": 0,
+    "over_capacity": 0,
+    "expired_accept": 0,
+    "payment_gate": 0,
+    "queue_or_custody": 0,
+    "historical_overlap": 0,
+    "illegal_transition": 0,
+    "duplicate_payment": 0,
+    "missing_history": 0,
+    "missing_key": 0,
+    "duplicate_assignment": 0,
+    "status_history": 0,
+    "delivery_proof": 0,
+    "refund_state": 0
+  }
+}

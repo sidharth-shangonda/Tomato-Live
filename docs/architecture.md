@@ -98,7 +98,11 @@ Support verifies ownership before selecting a tool and again on the fact read. A
 
 ## Capacity plan
 
-The brief’s 50,000 daily orders average about 0.58 orders per second. The 300-order run admitted 2.5 per second for two minutes. Neither figure predicts a full-day peak, retention growth or production traffic.
+The brief’s 50,000 daily orders average about 0.58 orders per second. The moving-rider run admitted 2.5 per second for two minutes. The [accelerated workload](validation.md#load-and-recovery) eliminates travel time and caps outstanding work to measure request handling and dispatch with available capacity. Real trip durations and demand concentration determine the number of riders and slots needed.
+
+Each API process limits its open SSE connections to 1,000 by default, with a separate limit of eight per owner. The [300-client workload](benchmarks/streams.json) verifies the observed concurrency, reconnects and delivery cleanup. Size the limit on the target host using connection counts, pool waiters, RSS and update latency. A client may retry an instance-capacity rejection after five seconds.
+
+Both API and worker own dedicated notification sessions. Five-second probes detect silent connections. A lost session reconnects while queue polling and current-state reads preserve correctness. Readiness requires a heartbeat from the current PostgreSQL lifetime. The [monitor](operations.md#running-the-monitor) checks readiness and process health separately and reads aggregate gauges using its own credential.
 
 Start with one API and two workers. Track queue age, lock waits, offer latency, GPS latency, database connections and active streams. At default pool sizes these processes can open up to 19 database connections including their three dedicated listeners. Budget additional capacity for migrations, monitoring and backups.
 

@@ -4,11 +4,11 @@
 
 A delivery backend for one city. Restaurants mark paid orders ready, workers reserve the nearest rider with a free slot, and customers follow their own deliveries over Server-Sent Events. The API and worker use one PostgreSQL database with PostGIS.
 
-[API contract](docs/openapi.yaml) · [Verification and measurements](docs/validation.md) · [Operations and deployment](docs/operations.md) · [Implementation plan](PLAN.md)
+[API contract](docs/openapi.yaml) · [System architecture](docs/architecture.md) · [Evaluator walkthrough](docs/validation.md#evaluator-walkthrough) · [Verification and measurements](docs/validation.md) · [Operations and deployment](docs/operations.md) · [Implementation plan](PLAN.md)
 
 ## Implementation progress
 
-All seven mandatory areas, the three evaluation hooks and three bonus features are implemented. The [CI badge](https://github.com/sidharth-shangonda/Tomato-Live/actions/workflows/ci.yml) tracks the latest container build, real PostGIS tests, delivery smoke test, real offer timeout and short simulation.
+All seven mandatory backend areas, the three evaluation hooks and three bonus features are implemented. The [CI workflow](https://github.com/sidharth-shangonda/Tomato-Live/actions/workflows/ci.yml) checks the container build, protected monitoring, real PostGIS transactions, offer expiry, delivery, the moving-rider simulator and shorter load tests.
 
 | Area | What works | Evidence |
 |---|---|---|
@@ -21,13 +21,13 @@ All seven mandatory areas, the three evaluation hooks and three bonus features a
 | M7 · Support | Local intent classification, read-only tools, evidence-backed answers and operational delay codes. | [Tools](src/support/) · [Provider tests](tests/unit.test.ts) |
 | Evaluation | Actor setup, rider offer polling and the signed payment webhook. | [OpenAPI](docs/openapi.yaml) · [End-to-end client](simulator/smoke.ts) |
 | Bonuses | Feasible two-order routes, faster queue retries in high demand and rate limits. | [Route planner](src/dispatch/route.ts) · [Buckets](src/auth/limit.ts) · [SQL](migrations/002_dispatch.sql) |
-| Operations | Reproducible Docker build, migrations, health checks, protected metrics and a tested local restore. | [Compose](compose.yaml) · [GitHub Actions](.github/workflows/ci.yml) · [Runbook](docs/operations.md) |
+| Operations | Docker, migrations, bounded database reads, protected metrics, local alerts, restore and crash recovery. | [Compose](compose.yaml) · [Monitor](src/monitor.ts) · [Runbook](docs/operations.md) |
 
 **Deployment status** — The API runs locally and in temporary CI environments. The [selected DigitalOcean deployment](docs/operations.md#hosting-decision) is prepared and remains unprovisioned. The optional hosted model adapter has been tested with simulated provider responses. The local classifier and order tools run without an external key.
 
 ## Evaluator audit · 22 December 2026
 
-The original 59 tests passed before the review. The expanded suite has **78 passing tests**, including regression cases that failed before the fixes. An independent [HTTP client](simulator/evaluate.ts) exercises the published contract without database access, mocked requests or clock adjustments. These are project tests, separate from the competition’s private evaluator.
+The suite grew from 59 tests to 78 during the evaluator review. Seven [operations tests](tests/operations.test.ts) bring the total to **85 passing tests** across six suites. An independent [HTTP client](simulator/evaluate.ts) exercises the published contract without database access, mocked requests or clock adjustments. These are project tests, separate from the competition’s private evaluator.
 
 | What the review found | Fix and verification |
 |---|---|
@@ -37,7 +37,7 @@ The original 59 tests passed before the review. The expanded suite has **78 pass
 | Delayed GPS could appear fresh. Support could imply movement without recent evidence. | Use both observation and receipt time for freshness. Return verified locations, withhold stale estimates and limit open SSE streams to eight per customer per API instance. [Tracking](src/tracking/) · [Support](src/support/) |
 | The previous audit could miss mismatched history, missing delivery proof and unreconciled cancellations. | Check all three explicitly. Require observed SSE snapshots and terminal updates in simulations that complete deliveries. [Audit SQL](src/db/audit.sql) · [Simulator](simulator/run.ts) |
 
-**Real-time expiry check.** The [recorded HTTP run](docs/benchmarks/evaluator.json) created 100 riders, 10 restaurants and 200 customers. Two riders went online. The nearest rider’s offer appeared after 206 ms and was still available at 25 seconds. The second rider’s offer appeared after 30.418 seconds. The original accept returned 409. Eight concurrent accepts on the replacement led to one assigned rider and a delivered order. The client also verified five submissions of one payment event, order ownership, a GPS change, ETA updates and stream closure.
+**Real-time expiry check.** The [recorded HTTP run](docs/benchmarks/evaluator.json) created 100 riders, 10 restaurants and 200 customers. Two riders went online. The nearest rider’s offer appeared after 207 ms and was still available at 25 seconds. The second rider’s offer appeared after 30.207 seconds. The original accept returned 409. Eight concurrent accepts on the replacement led to one assigned rider and a delivered order. The client also verified five submissions of one payment event, order ownership, a GPS change, ETA updates and stream closure.
 
 Run `npm run evaluate` against a running, isolated evaluation instance after building. It creates synthetic data and takes at least 30 seconds. The [audit record](docs/validation.md) explains the workloads, results and remaining limits.
 
@@ -65,6 +65,8 @@ flowchart TB
     T -->|SSE| U
     P[("PostgreSQL 17 + PostGIS")]
     W["Independent dispatch workers"] -->|Claim, reserve, expire and repair| P
+    H["Optional monitor"] -->|Health and protected metrics| A
+    H -->|Alert and recovery records| J["Local logs"]
     S -.->|Optional intent selection| L["Hosted model"]
 ```
 
@@ -112,6 +114,20 @@ The [design notes](docs/architecture.md) explain the data model, race scenarios,
 
 ## Measured behavior
 
+### Load and recovery
+
+**50,000 of 50,000 paid orders were delivered** in the accelerated local run. All 15 checks found zero violations at the midpoint and after completion. Pickup and delivery happened immediately after acceptance, so the measured rate excludes travel time.
+
+| Local check | Observed outcome |
+|---|---|
+| [50,000 complete order lifecycles](docs/benchmarks/endurance.json) | 357.47 s, 139.87 orders/s and 420,220 successful HTTP requests. READY to first offer took 27.53 ms at p95 and READY to acceptance took 317.43 ms at p95. No expired offers or jobs left in the queue. |
+| [300 concurrent customer streams](docs/benchmarks/streams.json) | 600 GPS and ETA updates, 24.86 ms p95 from ping request to frame. All 30 reconnects received fresh snapshots. All 300 deliveries closed their streams, leaving zero open. |
+| [Network interruption and database crash](docs/benchmarks/recovery.json) | Liveness stayed at 200. Readiness returned 503 on failure. The worker, API and both listeners recovered in 1.526 s after network restoration and 1.535 s through the database restart. Both paid orders were delivered once. |
+
+The [verification record](docs/validation.md) describes the workload, the connection ramp and the limits of the measurements. The public HTTPS path and performance on the proposed host remain unverified.
+
+### Moving riders, saturation and failures
+
 These local runs used **100 riders with two slots each** and two worker processes. The 15 database checks returned zero violations both at the admission cutoff and after the drain in every run.
 
 | Scenario | At the admission cutoff | Final result | p95 READY to first offer |
@@ -122,6 +138,8 @@ These local runs used **100 riders with two slots each** and two worker processe
 | [200 orders with failures](docs/benchmarks/faults.json) | 161 delivered, 12 cancelled, 27 in progress | 188 delivered, 12 cancelled, 24 expired offers | 82.99 ms |
 
 The fault run included two confirmed `RIDER_OFFLINE` rejections and zero unexpected errors. The simulator accelerates deliveries. Offer latency includes only orders that received an offer. [Validation notes](docs/validation.md) cover the methodology, counts, failure injection and limits of these measurements.
+
+The [200-order rerun on the hardened build](docs/benchmarks/standard-repeat.json) completed in 66.930 seconds during the 50,000-order workload. It recorded 1,400 GPS pings, 40 duplicate accept requests, 29 webhook replays, a peak of ten simultaneous two-order routes and zero unexpected errors. The p95 time to first offer was 76.49 ms.
 
 ## Run the evaluator locally
 
@@ -139,7 +157,7 @@ docker compose --env-file .env.compose exec -T api npm run smoke
 
 Open [Swagger UI](http://127.0.0.1:3000/docs) or download [OpenAPI JSON](http://127.0.0.1:3000/docs/openapi.json). The smoke test creates synthetic actors and a paid order. It verifies the payment gate, dispatch, acceptance, GPS streaming, support, pickup, delivery and the terminal event. It leaves the synthetic receipt in the application database.
 
-The setup script generates private DB and JWT credentials in `.env.compose` once. It enables the public test actor hook and uses the published mock payment secret. Use synthetic data only. Set `PUBLIC_PORT` in that file if 3000 is occupied. Stop the stack with `docker compose --env-file .env.compose down`. The named data volume persists.
+The setup script generates private database, JWT and monitoring credentials in `.env.compose` once. It enables the public test actor hook and uses the published mock payment secret. Use synthetic data only. Set `PUBLIC_PORT` in that file if 3000 is occupied. Follow the [monitoring runbook](docs/operations.md#running-the-monitor) for local JSON alerts. Stop the stack with `docker compose --env-file .env.compose down`. The named data volume persists.
 
 ### Native installation
 
@@ -224,10 +242,12 @@ npm run simulate
 npm run simulate -- --mode=moving --orders=300 --riders=100 --seconds=120
 npm run simulate -- --mode=saturation --orders=300 --riders=100 --seconds=120
 npm run simulate -- --mode=faults --orders=200 --riders=100 --seconds=80 --drain=60
+npm run endurance -- --orders=50000
+npm run streams -- --clients=300
 npm run audit
 ```
 
-With Docker use `docker compose --env-file .env.compose run --build --rm verify npm test` or replace `npm test` with a simulation command. Run `npm run audit` in the API container. `npm audit` separately checks dependency advisories.
+With Docker use `docker compose --env-file .env.compose run --build --rm verify npm test` or replace `npm test` with a simulation command. Run `npm run audit` in the API container. `npm audit` separately checks dependency advisories. The [database recovery drill](docs/operations.md#recovery) uses a disposable PostgreSQL cluster and requires native PostgreSQL binaries with PostGIS.
 
 Tests and simulations start their own HTTP listeners. They require dedicated database names ending in `_test` and `_bench`, create a unique schema for each run and remove only that schema on normal exit. The simulator runs two worker processes, writes JSON under `reports/` and returns a failing exit code for unexpected errors, unpaid or unfinished work outside the scenario target, or invariant failures. [Read the measurements and limitations](docs/validation.md).
 

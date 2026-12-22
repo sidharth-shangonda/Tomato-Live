@@ -1,0 +1,57 @@
+{
+  "workload": "Loopback HTTP, immediate pickup and delivery, fixed rider positions",
+  "workers": 3,
+  "target_per_second": 140,
+  "window": 100,
+  "peak_outstanding": 53,
+  "riders": 60,
+  "slots_per_rider": 2,
+  "restaurants": 110,
+  "customers": 1000,
+  "poll_ms": 325,
+  "seconds": 357.45,
+  "orders_per_second": 139.88,
+  "counts": {
+    "orders": 50000,
+    "delivered": 50000,
+    "paid": 50000,
+    "completed_offers": 50000,
+    "expired": 0,
+    "queued": 0
+  },
+  "http_status": {
+    "200": 370215,
+    "201": 50000
+  },
+  "http_ms": {
+    "n": 420215,
+    "p50": 0.93,
+    "p95": 6.63,
+    "p99": 11,
+    "max": 142.42
+  },
+  "ready_to_accept_ms": {
+    "n": 50000,
+    "p50": 198.79,
+    "p95": 318.34,
+    "p99": 337.82,
+    "max": 522.33
+  },
+  "violations": {
+    "order_overlap": 0,
+    "slot_overlap": 0,
+    "over_capacity": 0,
+    "expired_accept": 0,
+    "payment_gate": 0,
+    "queue_or_custody": 0,
+    "historical_overlap": 0,
+    "illegal_transition": 0,
+    "duplicate_payment": 0,
+    "missing_history": 0,
+    "missing_key": 0,
+    "duplicate_assignment": 0,
+    "status_history": 0,
+    "delivery_proof": 0,
+    "refund_state": 0
+  }
+}

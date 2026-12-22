@@ -13,6 +13,8 @@ flowchart LR
   W1[Dispatch worker 1] -->|claim due work| P
   W2[Dispatch worker 2] -->|claim due work| P
   M[One-shot migrator] --> P
+  H[Optional monitor] -->|health and protected metrics| A
+  H -->|JSON alerts and recoveries| J[Local logs]
   A -. optional tool selection .-> L[Hosted model]
 ```
 
@@ -63,11 +65,15 @@ The separate `npm run evaluate` command exercises an actual offer timeout using 
 | `BATCH_ENABLED`, `SURGE_ENABLED` | Both default on. Set either to `false` and restart API and workers to disable the feature. |
 | `OPENAI_API_KEY`, `SUPPORT_MODEL`, `SUPPORT_TIMEOUT_MS` | Optional Responses API tool choice. Choose a model available to your account that supports strict tool calls. Default timeout is 2,500 ms. Use a scoped key and set a provider spend limit. |
 | `SMOKE_BASE_URL` | HTTP(S) origin for a smoke test, defaulting to local loopback. |
+| `METRICS_TOKEN` | Optional 64-character lowercase hex token for `GET /metrics`. Use a fresh `openssl rand -hex 32` value independent of all other credentials. New Compose setups generate it once. |
+| `SSE_MAX_STREAMS` | Per-API stream limit, default 1,000. Each customer also has a limit of eight concurrent streams. The lower limit applies. |
+| `MONITOR_BASE_URL` | Native monitor target, default `http://127.0.0.1:3000`. Compose uses `http://api:3000` internally. Use HTTPS for remote origins. |
+| `MONITOR_DISK_PATH` | Optional path visible to the native monitor. Choose a directory on the actual data volume. Omit to skip the disk check. |
 
 ## Health and diagnostics
 
-- `GET /health/live` indicates that Fastify responds. `GET /health/ready` also requires all migration filenames and at least one worker heartbeat from the last ten seconds. The migrator checks file digests.
-- `GET /metrics` requires a one-hour admin token. In a private shell run `ADMIN_TOKEN=$(npm run --silent admin)` or the Compose equivalent below. The command creates an admin identity. Never place tokens in query strings or commit them.
+- `GET /health/live` indicates that Fastify responds. `GET /health/ready` also requires all migration filenames and a heartbeat from a worker in the last ten seconds, recorded since PostgreSQL started. The migrator checks file digests.
+- `GET /metrics` accepts a one-hour admin JWT or a configured `X-Metrics-Token` header. Send one credential at a time. The monitoring token grants no access to order data. With an empty `METRICS_TOKEN` only the admin JWT works. In a private shell run `ADMIN_TOKEN=$(npm run --silent admin)` or the Compose equivalent below. The command creates an admin identity. Never place tokens in query strings or commit them.
 - Watch `tomato_parked`, `tomato_incidents`, `tomato_oldest_wait_seconds`, `tomato_online`, `tomato_held` and `tomato_batches`. The HTTP histogram and support counters are per API process. The database counts are shared across replicas. Avoid summing shared counts across scrapes.
 - Rate limits use per-process token buckets. They reset on restart. Each authenticated path is keyed by actor. Seeds and payments use the immediate peer address. A reverse proxy may combine public users into one bucket. Enforce additional global limits at a trusted edge when scaling horizontally. Responses include `Retry-After` on 429.
 - Unexpected request failures log the route and error code. Correlate the `X-Request-Id` header with the JSON error’s `request_id`. Avoid logging headers, support text, signatures or GPS details.
@@ -79,9 +85,36 @@ unset ADMIN_TOKEN
 docker compose --env-file .env.compose logs --tail 100 api worker
 ```
 
+### Running the monitor
+
+For a native build, put an independent `METRICS_TOKEN` in `.env`, restart the API and run `npm run monitor -- --once`. A nonzero exit means at least one condition is unhealthy or the configuration is invalid. Run `npm run monitor` in a separate process to keep checking. The optional `MONITOR_DISK_PATH` applies to the filesystem on which the monitor runs. The Compose profile omits this check because the monitor container has no access to PostgreSQL's volume.
+
+Fresh Compose setups already contain a generated key. If upgrading, add a new `METRICS_TOKEN` to the existing private `.env.compose` and recreate the API with that environment. The following starts both workers and the monitor.
+
+```sh
+docker compose --env-file .env.compose --profile monitoring up --build --wait --scale worker=2 api worker monitor
+docker compose --env-file .env.compose exec -T monitor node dist/src/monitor.js --once
+docker compose --env-file .env.compose logs --tail 50 monitor
+```
+
+The [monitor](../src/monitor.ts) samples again five seconds after each probe cycle. HTTP probes time out after four seconds and refuse redirects. Two consecutive unhealthy observations emit one `firing` record. A healthy observation emits `resolved`. Missing measurements cannot resolve an existing alert. Once per minute the process also logs the current unhealthy conditions. These JSON records go to standard output. External paging and an independent uptime check still require deployment-specific configuration.
+
+| Condition | When it fires | First check |
+|---|---|---|
+| `api_down`, `not_ready`, `metrics_unavailable` | Liveness, readiness or authenticated metrics fails | Check process and database logs, worker heartbeat, migrations and the matching monitoring token. |
+| `no_worker`, `delayed_jobs`, `overdue_holds` | No current worker, an eligible job over five seconds late, or a hold over five seconds past expiry | Look for blocked transactions and worker errors. Inspect job due times before scaling. |
+| `parked_work`, `open_incidents` | At least one parked job or unresolved incident | Inspect the affected order, timeline and payment ledger before intervening. |
+| `delayed_dispatch` | Oldest dispatch wait exceeds 60 seconds | Check online rider supply, slot utilization, radius and retry reason. |
+| `pool_pressure`, `stream_pressure` | Pool waiters exist or open streams reach 90% of the API limit | Check slow queries, active streams and memory. New streams at the instance cap get 503 with a five-second retry hint. |
+| `disk_low`, `disk_unavailable` | Optional filesystem has less than 15% free or cannot be measured | Verify the mount and backup status. Check growth of data, WAL and logs. |
+
 ### Recovery
 
-Workers acquire the order row before making a decision. A terminated connection rolls back its uncommitted claim. The watchdog reconstructs missing jobs from committed state each second. A single job that repeatedly raises database faults gets exponential backoff and is parked after six failures. Ordinary supply shortages do not count as faults.
+Workers acquire the order row before making a decision. A terminated connection rolls back its uncommitted claim. The watchdog reconstructs missing jobs from committed state each second. A job that repeatedly raises application database errors gets exponential backoff and is parked after six failures. Supply shortages, contention and network interruptions leave the job eligible for another attempt.
+
+Runtime pools allow three seconds to connect. PostgreSQL limits normal statements to five seconds and the client limits each query read to seven seconds. A timed-out transaction discards its connection. A lost reply to `COMMIT` leaves the caller uncertain whether the write succeeded. Check the current order state before retrying a transition. Reuse the original idempotency key for creation and event ID for payment. Each notification connection probes every five seconds with a three-second deadline and reconnects after a failure. Tracking clients should reconnect on disconnect to obtain a fresh snapshot.
+
+Run `PG_BIN="$(pg_config --bindir)" npm run recovery` as a non-root user on a native installation with PostgreSQL 17, PostGIS, `initdb` and `pg_ctl`. The [drill](../simulator/recovery.ts) creates a private temporary cluster and a loopback TCP proxy, stalls and drops the link, then immediately stops and restarts only that temporary cluster. Connection errors on stderr are expected. The final JSON and exit status report the result. The command never restarts the configured application database.
 
 Inspect `work`, `timeline`, `offers` and `incidents` before intervening. After fixing a persistent fault, a database operator can run this transaction with the affected order ID as a psql variable. This only reactivates a parked job for the current generation.
 

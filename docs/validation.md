@@ -1,6 +1,6 @@
 # Verification record
 
-The checked-in reports are observations from a local development machine on 22 December 2026 IST. Each report includes the admission cutoff and the state after a bounded drain. These are synthetic tests of this implementation. The competition evaluator and a public deployment have yet to run.
+The checked-in reports are observations from a local development machine on 22 December 2026 IST. The four moving, saturation and fault reports include the admission cutoff and the state after a bounded drain. The other reports measure specific HTTP, load and recovery scenarios. All use synthetic data. The competition evaluator and a public deployment have yet to run.
 
 ## Reproducing the results
 
@@ -15,9 +15,12 @@ npm run simulate
 npm run simulate -- --mode=moving --orders=300 --riders=100 --seconds=120
 npm run simulate -- --mode=saturation --orders=300 --riders=100 --seconds=120
 npm run simulate -- --mode=faults --orders=200 --riders=100 --seconds=80 --drain=60
+npm run endurance -- --orders=50000
+npm run streams -- --clients=300
+PG_BIN="$(pg_config --bindir)" npm run recovery
 ```
 
-The final local suite passed 78 tests. The [GitHub workflow](../.github/workflows/ci.yml) runs tests against real PostgreSQL and PostGIS, builds the Docker targets, runs the real 30-second evaluator flow and a delivery smoke test against running services, audits that database and runs a smaller 24-order simulation. The full reports below are separate local experiments.
+The local suite passed **85 tests in six files**. The [GitHub run for 28039c0](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51082611172) built the Docker targets, started an API and two workers, ran the monitor probe and tested against PostgreSQL and PostGIS. It passed the HTTP evaluation, delivery smoke test, database audit, a 24-order simulation, 500 accelerated deliveries and 30 concurrent tracking clients. The full workloads below are separate local experiments. The [recovery drill](operations.md#recovery) requires a native non-root PostgreSQL installation with PostGIS.
 
 ### Test coverage
 
@@ -28,17 +31,62 @@ The final local suite passed 78 tests. The [GitHub workflow](../.github/workflow
 | [Units and generated cases](../tests/unit.test.ts) | Signed byte and time boundaries, invalid JSON, token refill, provider failover, the six valid two-order permutations and 300 generated route cases using seed 42. |
 | [Evaluator regressions](../tests/evaluator.test.ts) | Malformed IDs and authorization, invalid dates and Unicode, exact integer fields, delayed and duplicate GPS, entry into range, cooldown, stale ETA, unsupported causes, per-owner stream quotas and deliberate history inconsistencies. |
 | [Reservation history](../tests/history.test.ts) | 50,000 synthetic intervals, nested overlaps, simultaneous slot and order constraints, adjacent intervals, empty intervals and an open-ended hold. |
+| [Operations](../tests/operations.test.ts) | Monitoring credential isolation, alert transitions and deduplication, malformed measurements, stream capacity and release, read timeout rollback and recovery from a transient dispatch fault. |
 | [HTTP evaluation](../simulator/evaluate.ts) | The exact published actor request and response keys, real expiry and reoffer, parallel duplicate decisions, signed webhook retries, live tracking, ownership and terminal delivery. |
 | [Smoke](../simulator/smoke.ts) | A live HTTP client signs a webhook, observes the payment gate, obtains and accepts an offer, reads streamed GPS, queries support and verifies the delivery receipt. |
 | [Database audit](../src/db/audit.sql) | Checks live order and slot overlap, capacity, expired acceptance, payment gate, queue or custody consistency, historical overlap, illegal transitions, duplicate payment effects, history gaps, missing idempotency keys, duplicate assignments, status versus timeline, delivery proof and refund state. |
 
 A separate native backup rehearsal used `pg_dump -Fc` and `pg_restore` into an empty scratch database. All three synthetic receipts and their payments survived. Migrations passed their digest check and all 15 audits returned zero violations.
 
+## Evaluator walkthrough
+
+1. Start a clean synthetic instance with the [README commands](../README.md#run-the-evaluator-locally). Open [Swagger UI](http://127.0.0.1:3000/docs) and locate the actor hook, rider inbox and signed webhook. The actor hook issues customer, restaurant and rider identities. Admin access stays out of the public hook.
+2. Run `npm run evaluate` on a native build, or use the equivalent API container command. Follow the [assignment sequence](../README.md#from-ready-to-delivery) during the 30-second wait. Look for the first rider's stale 409, the replacement offer and delivery after eight concurrent acceptance requests.
+3. Run `npm run smoke` to follow a second delivery through payment, tracking, support and terminal closure. The [support implementation](../src/support/routes.ts) reads the authenticated customer's order before rendering the answer.
+4. Run `npm run audit` against that same application database. All 15 counts should be zero. The [overlap check](../src/db/audit.sql) inspects historical reservations, so releasing both slots at the end cannot conceal a double booking.
+5. For the bonus features, compare [batch planning](../src/dispatch/route.ts), the retry interval in [dispatch SQL](../migrations/002_dispatch.sql) and [token buckets](../src/auth/limit.ts) with the core and live tests. The saturated workload shows what happens when all 200 physical slots are occupied.
+
 ## Independent HTTP check
 
 With the application and workers running, set `EVAL_ENABLED=true` on the API and run `npm run evaluate` from a built checkout. The default is loopback. Set `SMOKE_BASE_URL` only for an authorized, isolated deployment. The client writes synthetic data and uses the configured mock webhook secret. It measures from just before sending READY, including polling and HTTP overhead. It checks that the first offer is still present at 25 seconds, then observes the replacement from 30 seconds onward. The database-level expiry tests separately cover the exact comparison and a blocked acceptance crossing the deadline.
 
-The [recorded run](benchmarks/evaluator.json) observed the initial offer at 206 ms and the replacement at 30,418 ms, with 75 JSON requests. It observed an HTTP 409 for the late accept, retried the replacement eight times concurrently and finished with a terminal delivery event. The independent check brings only two seeded riders online for deterministic distance ranking. The four workload runs below exercise all 100 riders.
+The [recorded run](benchmarks/evaluator.json) observed the initial offer at 207 ms and the replacement at 30,207 ms, with 74 JSON requests. It observed an HTTP 409 for the late accept, retried the replacement eight times concurrently and finished with a terminal delivery event. The independent check brings only two seeded riders online for deterministic distance ranking. The four workload runs below exercise all 100 riders.
+
+## Load and recovery
+
+### Full order lifecycles
+
+The [endurance client](../simulator/endurance.ts) uses a fresh benchmark schema and loopback HTTP. It rotates 1,000 customers and 110 restaurants, pings 60 stationary riders with two slots each and polls each rider’s inbox on a 325 ms cadence. Every order passes through creation, a signed payment, restaurant acceptance, READY, worker dispatch, rider acceptance, pickup and delivery. The client advances pickup and delivery immediately. It targets 140 new orders per second with at most 100 outstanding. The client, API and three dispatch loops with independent pools share one Node.js process. PostgreSQL runs separately. This setup measures an accelerated workload with abundant supply.
+
+Timing starts after seeding and initial GPS registration. The HTTP distribution includes offer polls, periodic GPS and order actions. READY, offer and acceptance timestamps come from PostgreSQL. CPU covers the combined Node process over the workload and peak RSS is its process high-water mark. The checks start at the halfway delivery and run again after completion. Other local tests, including the moving-rider scenario, ran on the same host.
+
+The [initial run](benchmarks/endurance-baseline.json) completed all 50,000 orders in 357.45 s with 420,215 successful HTTP requests and zero final violations. It preceded the database deadline changes and collected only a final audit. A subsequent session ended after 27,449 deliveries. That incomplete run contributes no timings or totals to the completed runs. Its isolated schema was removed and the workload restarted from zero.
+
+The [completed repeat on 28039c0](benchmarks/endurance.json) delivered 50,000 paid orders in 357.47 seconds, averaging 139.87 orders per second. It recorded 50,000 HTTP 201 and 370,220 HTTP 200 responses. Peak outstanding work was 59 orders. All 50,000 accepted offers reached DONE. Zero expired offers or queued jobs remained. All 15 checks returned zero violations at both the midpoint and the end.
+
+| Measurement | Samples | p50 | p95 | p99 | Maximum |
+|---|---:|---:|---:|---:|---:|
+| HTTP, ms | 420,220 | 1.02 | 8.47 | 12.71 | 84.95 |
+| READY to offer, ms | 50,000 | 9.54 | 27.53 | 34.70 | 227.75 |
+| READY to acceptance, ms | 50,000 | 198.78 | 317.43 | 338.10 | 526.09 |
+
+The combined Node process consumed 145.87 CPU seconds and peaked at 257.16 MiB RSS. The client imposed the arrival rate, so this run gives no upper bound on throughput. The separate PostgreSQL server, production worker processes and host operating system need their own resource budgets.
+
+The [moving-rider repeat](benchmarks/standard-repeat.json) ran in a second schema on the same machine during the restarted workload. All 200 orders were delivered in 66.930 seconds, with 9,582 successful JSON requests, 1,400 GPS writes, 40 duplicate accepts and 29 payment replays. The p95 READY-to-offer time was 76.49 ms. All 12 tracked orders produced a snapshot and terminal frame. Both sets of 15 audit checks were clean.
+
+### Concurrent tracking
+
+The [tracking test](../simulator/streams.ts) creates 300 distinct customers, 300 paid orders and 150 riders. An initial attempt to open 200 additional sockets at once received a TCP connection reset on a machine with a listen backlog of 128. The completed run opens groups of 25, checks the protected stream gauge at 100 and 300, and reconnects 30 clients with their last event IDs between two GPS rounds. This verifies sustained concurrency during the updates. An instantaneous burst of 300 new connections remains unverified.
+
+The [stream report](benchmarks/streams.json) recorded 330 initial or reconnect snapshots. Their p95 was 8.90 ms. All 600 location events matched the correct order and expected rider coordinates and carried a changed ETA. GPS request start to client frame was 24.86 ms at p95 and 26.95 ms at p99. All 300 streams received a terminal frame and closed. The final stream gauge and all 15 violation counts were zero.
+
+### TCP interruption and PostgreSQL restart
+
+The [recovery test](../simulator/recovery.ts) runs a real API and worker through a loopback proxy to a newly initialized PostgreSQL cluster. It pauses existing sockets, drops the connections, restores connectivity and checks that the original rider can still accept the same offer. It then queues a second paid order, opens a transaction that deletes its job and writes an actor, and immediately stops PostgreSQL before commit. After restart it checks the missing uncommitted actor, queued job, original assignment, repeat acceptance, a reconnected tracking stream and two deliveries.
+
+The [recovery report](benchmarks/recovery.json) shows readiness failed with 503 after 7,003 ms on a silent link, and also returned 503 during the TCP cut and database outage. Liveness returned 200 at every injected failure. The readiness and listener checks passed 1,526 ms after restoring the proxy and 1,535 ms from the start of the crash transaction through database restart. The reconnected client observed a snapshot, a new location and terminal delivery. Two payments, two assignments and two deliveries remained, with zero queued jobs and zero violations. These are individual local observations. Host loss and automatic failover were outside this test.
+
+A separate local exercise stopped the only worker serving an isolated test API. The [monitor](../src/monitor.ts) observed successful liveness and failed readiness. After two unhealthy samples five seconds apart it emitted `not_ready` and `no_worker` once each. Another bad sample emitted no duplicates. Both alerts resolved after a new worker registered. The [operations suite](../tests/operations.test.ts) also tests alert transitions using controlled heartbeat and parked-job rows.
 
 ## Workload and measurements
 
@@ -70,8 +118,8 @@ In the fault scenario the harness stopped polling and pinging for every twentiet
 
 The four full reports used the 15 checks in [d3c5c9a](https://github.com/sidharth-shangonda/Tomato-Live/commit/d3c5c9a). A subsequent [query improvement](https://github.com/sidharth-shangonda/Tomato-Live/commit/a32152f) replaced the historical self-join with a running maximum of earlier end times per order and per rider slot. It counts later overlapping reservations, so the number reported for an inconsistent dataset can differ from a count of pairs. Both checks require zero overlaps.
 
-On a temporary table of 50,000 nonoverlapping synthetic reservations for 100 riders with two slots each, two local executions of the old query took 3,600 and 3,577 ms. Two executions of the new query took 56 and 55 ms. The [regression fixture](../tests/history.test.ts) uses the normal five-second statement timeout and also checks nested, touching and open intervals. These timings describe the audit query alone. A full day of 50,000 real orders has not been exercised.
+On a temporary table of 50,000 nonoverlapping synthetic reservations for 100 riders with two slots each, two local executions of the old query took 3,600 and 3,577 ms. Two executions of the new query took 56 and 55 ms. The [regression fixture](../tests/history.test.ts) uses the normal five-second statement timeout and also checks nested, touching and open intervals. These timings describe the audit query alone. The full HTTP workload is documented separately above.
 
 ## Interpretation
 
-The scheduler uses a real database and real HTTP. The workload does not reproduce a city’s road network, cloud latency, a day of traffic, a large SSE fan-out or host failure. The raw CPU and peak RSS measurements cover only the combined API and simulator process. The per-process limiter, optional external model and public HTTPS path need separate deployment-level evaluation. These measurements establish behavior under the recorded workloads and give a baseline for rerunning on the selected host.
+The scheduler uses a real database and real HTTP. Local tests omit the city’s road network, cloud latency, a 24-hour demand cycle and host failure. Resource measurements exclude the database and any separate child processes. The per-process limiter, optional external model and public HTTPS path need separate deployment-level evaluation. Repeat the workloads on the intended host before setting a capacity or availability target.

@@ -1,0 +1,83 @@
+{
+  "workload": "Loopback HTTP, immediate pickup and delivery, fixed rider positions",
+  "workers": 3,
+  "target_per_second": 140,
+  "window": 100,
+  "peak_outstanding": 59,
+  "riders": 60,
+  "slots_per_rider": 2,
+  "restaurants": 110,
+  "customers": 1000,
+  "poll_ms": 325,
+  "seconds": 357.47,
+  "orders_per_second": 139.87,
+  "combined_node_cpu_seconds": 145.87,
+  "combined_node_peak_rss_mib": 257.16,
+  "counts": {
+    "orders": 50000,
+    "delivered": 50000,
+    "paid": 50000,
+    "completed_offers": 50000,
+    "expired": 0,
+    "queued": 0
+  },
+  "http_status": {
+    "200": 370220,
+    "201": 50000
+  },
+  "http_ms": {
+    "n": 420220,
+    "p50": 1.02,
+    "p95": 8.47,
+    "p99": 12.71,
+    "max": 84.95
+  },
+  "ready_to_offer_ms": {
+    "n": 50000,
+    "p50": 9.54,
+    "p95": 27.53,
+    "p99": 34.7,
+    "max": 227.75
+  },
+  "ready_to_accept_ms": {
+    "n": 50000,
+    "p50": 198.78,
+    "p95": 317.43,
+    "p99": 338.1,
+    "max": 526.09
+  },
+  "midpoint_violations": {
+    "order_overlap": 0,
+    "slot_overlap": 0,
+    "over_capacity": 0,
+    "expired_accept": 0,
+    "payment_gate": 0,
+    "queue_or_custody": 0,
+    "historical_overlap": 0,
+    "illegal_transition": 0,
+    "duplicate_payment": 0,
+    "missing_history": 0,
+    "missing_key": 0,
+    "duplicate_assignment": 0,
+    "status_history": 0,
+    "delivery_proof": 0,
+    "refund_state": 0
+  },
+  "violations": {
+    "order_overlap": 0,
+    "slot_overlap": 0,
+    "over_capacity": 0,
+    "expired_accept": 0,
+    "payment_gate": 0,
+    "queue_or_custody": 0,
+    "historical_overlap": 0,
+    "illegal_transition": 0,
+    "duplicate_payment": 0,
+    "missing_history": 0,
+    "missing_key": 0,
+    "duplicate_assignment": 0,
+    "status_history": 0,
+    "delivery_proof": 0,
+    "refund_state": 0
+  }
+}

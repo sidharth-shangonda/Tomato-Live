@@ -14,6 +14,8 @@ The [README](README.md) tracks feature coverage, the [architecture guide](docs/a
 | 6 · Packaging | Docker runtime, Compose, native start command, operational smoke test and GitHub Actions | [845745d](https://github.com/sidharth-shangonda/Tomato-Live/commit/845745d) · [f1cf792](https://github.com/sidharth-shangonda/Tomato-Live/commit/f1cf792) |
 | 7 · Regression coverage | Eight concurrent workers, geographic re-ranking, incident recovery, shared-route privacy and response schema checks | [ab8e8de](https://github.com/sidharth-shangonda/Tomato-Live/commit/ab8e8de) · [0811538](https://github.com/sidharth-shangonda/Tomato-Live/commit/0811538) |
 | 8 · Evaluator audit | Regression fixes, real-clock reassignment, 15 consistency checks and a 50,000-interval history fixture | [Audit results](docs/validation.md) · [HTTP client](simulator/evaluate.ts) |
+| 9 · Load and failures | Whole-order HTTP workload, 300 tracking streams, a TCP interruption and an immediate PostgreSQL shutdown in a disposable cluster | [Endurance](simulator/endurance.ts) · [Streams](simulator/streams.ts) · [Recovery](simulator/recovery.ts) |
+| 10 · Operations | Database read deadlines, reconnect probes, instance stream cap, health and metrics sampling, local alerts and recovery records | [Implementation](https://github.com/sidharth-shangonda/Tomato-Live/commit/28039c0) · [Alert guide](docs/operations.md#running-the-monitor) |
 
 ## Before public evaluation
 
