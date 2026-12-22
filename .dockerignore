@@ -14,3 +14,5 @@
 !tests/**
 !simulator/
 !simulator/**
+!scripts/
+!scripts/public-health.mjs

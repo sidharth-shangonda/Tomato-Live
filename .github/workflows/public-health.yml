@@ -1,0 +1,25 @@
+name: Public API health
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "13,43 * * 1,12 *"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: vars.TOMATO_PUBLIC_URL != '' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify HTTPS health, API contract and rider authorization
+        env:
+          TOMATO_PUBLIC_URL: ${{ vars.TOMATO_PUBLIC_URL }}
+        run: node scripts/public-health.mjs

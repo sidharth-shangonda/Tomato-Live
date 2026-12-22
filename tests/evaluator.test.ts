@@ -38,6 +38,46 @@ const location = () => '/api/riders/' + rider.id + '/location'
 const order = () => api.create(customer, shop)
 const ready = () => api.ready(customer, shop)
 const work = () => processOne(env.db, env.cfg)
+function chunked(path: string, body = '', type?: string) {
+  return new Promise<number | undefined>((resolve, reject) => {
+    const req = request(
+      api.base + path,
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + rider.token,
+          'transfer-encoding': 'chunked',
+          ...(type ? { 'content-type': type } : {}),
+        },
+      },
+      (res) => {
+        res.resume()
+        resolve(res.statusCode)
+      },
+    )
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+for (const action of ['accept', 'decline']) {
+  it(
+    'accepts a proxy-framed empty POST for ' + action + ' while rejecting untyped payloads',
+    async () => {
+      await api.ping(rider)
+      await ready()
+      await work()
+      const [offer] = await api.offers(rider)
+      const path = '/api/riders/' + rider.id + '/offers/' + offer.offer_id + '/' + action
+      expect(await chunked(path, '{}')).toBe(415)
+      expect(await chunked(path, '', 'text/plain')).toBe(415)
+      expect(await chunked(path)).toBe(200)
+    },
+  )
+}
+it('does not accept an empty chunked payment or position update', async () => {
+  expect(await chunked('/api/payments/webhook')).toBe(415)
+  expect(await chunked(location())).toBe(415)
+})
 const support = (order_id: string, question = 'Where is my order?') =>
   api.ok('/api/support/ask', customer, { order_id, question })
 

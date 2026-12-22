@@ -24,7 +24,9 @@
     "endurance": "node dist/simulator/endurance.js",
     "streams": "node dist/simulator/streams.js",
     "recovery": "node dist/simulator/recovery.js",
-    "monitor": "node dist/src/monitor.js"
+    "monitor": "node dist/src/monitor.js",
+    "managed": "node dist/src/managed.js",
+    "probe": "node scripts/public-health.mjs"
   },
   "dependencies": {
     "@prometheus-io/client": "0.16.1",

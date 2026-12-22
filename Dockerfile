@@ -6,6 +6,7 @@ COPY tsconfig.json vitest.config.ts ./
 COPY src ./src
 COPY tests ./tests
 COPY simulator ./simulator
+COPY scripts/public-health.mjs ./scripts/public-health.mjs
 COPY migrations ./migrations
 COPY docs/openapi.yaml ./docs/openapi.yaml
 RUN npm run build
@@ -17,6 +18,7 @@ COPY package.json package-lock.json .npmrc ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY --from=build /app/dist/src ./dist/src
 COPY --from=build /app/dist/simulator ./dist/simulator
+COPY --from=build /app/scripts/public-health.mjs ./scripts/public-health.mjs
 COPY --from=build /app/migrations ./migrations
 COPY --from=build /app/src/db/audit.sql ./src/db/audit.sql
 COPY --from=build /app/docs/openapi.yaml ./docs/openapi.yaml

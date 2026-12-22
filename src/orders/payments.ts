@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { visit } from 'jsonc-parser'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { fail } from '../errors.js'
+import { fail, HttpError } from '../errors.js'
 export const fingerprint = (...parts: unknown[]) =>
   createHash('sha256').update(JSON.stringify(parts)).digest()
 export function verify(
@@ -97,6 +97,20 @@ export function parseBody(bytes: Buffer) {
 export function jsonParser(app: FastifyInstance, secret: string) {
   app.removeContentTypeParser('application/json')
   app.removeContentTypeParser('text/plain')
+  // A proxy can forward an empty, untyped POST as an empty chunked stream.
+  // Check the decoded bytes before accepting it, only on body-optional decisions.
+  app.addContentTypeParser('*', { parseAs: 'buffer' }, (req, bytes, done) => {
+    if (
+      req.headers['content-type'] === undefined &&
+      req.headers['content-encoding'] === undefined &&
+      req.routeOptions.url?.startsWith('/api/riders/:id/offers/:offerId/') &&
+      bytes.length === 0
+    ) {
+      done(null, {})
+      return
+    }
+    done(new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE'), undefined)
+  })
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, bytes, done) => {
     try {
       if (!Buffer.isBuffer(bytes)) fail(400, 'INVALID_BODY')

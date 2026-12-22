@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { randomBytes } from 'node:crypto'
 import { Alerts, evaluate, sample } from '../src/monitor.js'
 import { createApi } from '../src/api.js'
+import { managed } from '../src/managed.js'
 import { config } from '../src/config.js'
 import { audit } from '../src/db/audit.js'
 import { pool, tx } from '../src/db/pool.js'
@@ -41,6 +42,34 @@ it('rejects weak or shared monitoring credentials and invalid stream caps', () =
   vi.stubEnv('METRICS_TOKEN', '')
   vi.stubEnv('SSE_MAX_STREAMS', '0')
   expect(() => config()).toThrow(/SSE_MAX_STREAMS/)
+})
+it('starts the managed API and dispatch together and removes its heartbeat on shutdown', async () => {
+  const cfg = { ...env.cfg, port: 0, host: '127.0.0.1', poll: 25 }
+  await expect(managed({ ...cfg, eval: false })).rejects.toThrow(/EVAL_ENABLED/)
+  await expect(managed({ ...cfg, aiKey: 'test' })).rejects.toThrow(/OPENAI_API_KEY/)
+  const instance = await managed(cfg)
+  const client = new Api(instance.base, cfg.payment)
+  try {
+    await until(
+      async () => (await client.request('/health/ready')).status === 200,
+      'managed worker heartbeat',
+    )
+    const {
+      riders: [r],
+      customers: [a],
+      restaurants: [s],
+    } = await client.seed(1, 1, 1, 1)
+    await client.ping(r)
+    const id = await client.ready(a, s)
+    await until(async () => (await client.offers(r)).some((o) => o.order_id === id), 'managed offer')
+    const [offer] = await client.offers(r)
+    expect((await client.decide(r, offer)).status).toBe(200)
+    await client.status(id, r, 'PICKED_UP')
+    await client.status(id, r, 'DELIVERED')
+  } finally {
+    await instance.app.close()
+  }
+  expect((await env.db.query('select * from worker_heartbeats')).rowCount).toBe(0)
 })
 it('limits monitoring credentials to metrics and rejects mixed authentication', async () => {
   const {
