@@ -20,7 +20,9 @@ flowchart LR
 
 ## Hosting decision
 
-**Recommended for the no-spend window through 31 January 2027** — one always-on Northflank Developer Sandbox service running the API and worker, plus one private PostGIS database. This fits the advertised resource counts. Northflank requires a verified payment method even on Sandbox. Proceed only with a verified free team, sufficient remaining quota and a zero-cost resource estimate. The account must stay on Sandbox. No persistent provider has been provisioned. Free availability is best effort.
+**Recommended for the no-spend window through 31 January 2027** — one always-on Northflank Developer Sandbox service running the API and worker, plus one private PostGIS database. This fits the advertised resource counts. Northflank requires a verified payment method even on Sandbox. Proceed only with a verified free team, sufficient remaining quota and a zero-cost resource estimate. The account must stay on Sandbox. Free availability is best effort.
+
+**24 December 2026.** The Developer Sandbox team and its empty `Default` project are set up in `europe-west` (London). The only other free location offered was US Central. Reuse this project. Both the service and database forms require verification before creation. There is no running workload or assigned API hostname yet.
 
 If card verification is unavailable, the strongest alternative for an eligible full-time student is Azure for Students with its spending limit intact. It requires academic verification. Use the existing Compose deployment on a Linux VM only after confirming the remaining credit covers the VM, disk, public IP and bandwidth through January. The earlier paid Droplet proposal is outside the current budget.
 

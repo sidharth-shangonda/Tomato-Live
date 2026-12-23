@@ -25,7 +25,9 @@ All seven mandatory backend areas, the three evaluation hooks and three bonus fe
 
 ## Public evaluation status
 
-**No public API is currently live.** The temporary HTTPS endpoint used on 22 December 2026 has expired. The [Northflank Sandbox deployment](docs/operations.md#hosting-decision) is pending account authorization and confirmation that the service and private PostGIS database fit the free quota. Availability through 31 January 2027 remains unverified.
+**No public API is currently live.** The temporary HTTPS endpoint used on 22 December 2026 has expired. As of 24 December, the free Northflank project exists in London. [Northflank requires card verification](https://northflank.com/pricing) before either the API or the private PostgreSQL database can be created. Both are pending. The [launch checklist](docs/operations.md#launch-on-a-free-northflank-team) covers the remaining steps for the 31 January 2027 availability target.
+
+The [GitHub Actions run for `134e716`](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51413709985) passed the container build, all three evaluation hooks, real 30-second reassignment, delivery, database audit, simulation and concurrent tracking. It ran on an ephemeral runner. The hosted endpoint still needs its own evaluation.
 
 **23 December 2026 · Local deployment rehearsal.** All 89 tests passed. The [single-container entry point](src/managed.ts) ran all three evaluation hooks on loopback, then restarted the API and worker against the same database. A second client completed another delivery. The [restart report](docs/benchmarks/managed-restart.json) shows two paid deliveries, an empty dispatch queue and zero violations across 15 database checks.
 
