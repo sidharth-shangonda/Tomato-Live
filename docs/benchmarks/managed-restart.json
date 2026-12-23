@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-23",
+  "environment": "Managed entry point, loopback HTTP, isolated PostgreSQL and PostGIS",
+  "restarted_between_clients": true,
+  "evaluator": {
+    "ok": true,
+    "actors": {
+      "riders": 100,
+      "restaurants": 10,
+      "customers": 200
+    },
+    "active_riders": 2,
+    "json_requests": 75,
+    "first_offer_observed_ms": 207,
+    "replacement_offer_observed_ms": 30422,
+    "original_present_at_25s": true,
+    "stale_accept_http": 409,
+    "concurrent_accepts": 8,
+    "payment_event_posts": 5,
+    "sse_location_change": true,
+    "terminal_stream_closed": true,
+    "support": "LOCAL_TOOLS",
+    "final_status": "DELIVERED"
+  },
+  "smoke": {
+    "ok": true,
+    "status": "DELIVERED",
+    "tracking": "terminal",
+    "support": "LOCAL_TOOLS"
+  },
+  "counts": {
+    "delivered": 2,
+    "paid": 2,
+    "queued": 0
+  },
+  "checks": {
+    "order_overlap": 0,
+    "slot_overlap": 0,
+    "over_capacity": 0,
+    "expired_accept": 0,
+    "payment_gate": 0,
+    "queue_or_custody": 0,
+    "historical_overlap": 0,
+    "illegal_transition": 0,
+    "duplicate_payment": 0,
+    "missing_history": 0,
+    "missing_key": 0,
+    "duplicate_assignment": 0,
+    "status_history": 0,
+    "delivery_proof": 0,
+    "refund_state": 0
+  },
+  "source_revision": "5c5ec8dc14c8fa214dea099a711c9821d6eb1355",
+  "persistent_host": false
+}

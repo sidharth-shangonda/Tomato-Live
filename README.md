@@ -25,7 +25,11 @@ All seven mandatory backend areas, the three evaluation hooks and three bonus fe
 
 ## Public evaluation status
 
-**A permanent public API URL is still pending.** On 22 December 2026 all three hooks passed through a temporary public HTTPS tunnel to an isolated evaluation instance. That URL expires. Availability through 31 January 2027 requires an authorized, always-on host. The [free hosting decision and launch steps](docs/operations.md#hosting-decision) cover account requirements, PostGIS, TLS, health checks and the no-spend limit.
+**No public API is currently live.** The temporary HTTPS endpoint used on 22 December 2026 has expired. The [Northflank Sandbox deployment](docs/operations.md#hosting-decision) is pending account authorization and confirmation that the service and private PostGIS database fit the free quota. Availability through 31 January 2027 remains unverified.
+
+**23 December 2026 · Local deployment rehearsal.** All 89 tests passed. The [single-container entry point](src/managed.ts) ran all three evaluation hooks on loopback, then restarted the API and worker against the same database. A second client completed another delivery. The [restart report](docs/benchmarks/managed-restart.json) shows two paid deliveries, an empty dispatch queue and zero violations across 15 database checks.
+
+### Temporary public HTTPS test · 22 December 2026
 
 | Evaluation hook | Observed over public HTTPS |
 |---|---|
