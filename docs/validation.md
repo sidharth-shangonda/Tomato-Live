@@ -1,6 +1,28 @@
 # Verification record
 
-The reports use synthetic data from 22 December 2026 IST. The four moving, saturation and fault reports include the admission cutoff and the state after a bounded drain. The public preview used a temporary HTTPS tunnel to the local backend. The remaining measured workloads ran on loopback. A persistent host and the competition’s own evaluation are pending.
+**Public API — [PENDING DEPLOYMENT]**. The earlier HTTPS preview used a temporary tunnel that has expired. The load, recovery and restart measurements below used synthetic data on loopback. Cloud capacity, continuous availability and the competition's own evaluation remain unverified.
+
+## Local verification · 25 December 2026 IST
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` and `npm run build` | Both exited 0 |
+| `npm test` | **158 tests passed in seven files** with Vitest 4.1.12, up from the 104-test Phase 1.5 baseline |
+| `npm audit --audit-level=high` | `found 0 vulnerabilities` at the time of the run |
+| [Managed restart and HTTP hooks](benchmarks/managed-m7.json) | Two paid deliveries, zero queued jobs, zero violations across all 15 database checks |
+
+The [evaluator](../simulator/evaluate.ts) created 100 riders, 10 restaurants and 200 customers, brought two riders online and posted the payment event five times. The initial offer appeared at 207 ms, was still visible at 25 s and was replaced at 30,432 ms. A stale accept returned 409. Eight concurrent accepts of the replacement led to one assignment. The customer saw GPS change and the stream closed on delivery. After a process restart the [smoke client](../simulator/smoke.ts) completed a second order against the same isolated PostGIS schema. Both clients used `LOCAL_TOOLS`. This run used Node 22.22.3 with a 128 MiB old-space limit and no cloud CPU or container memory limit.
+
+### What the evaluator should expect
+
+| Boundary | Expected behavior |
+|---|---|
+| Input | Request objects enforce `additionalProperties: false`. Unexpected fields fail with 400. A GPS timestamp outside the inclusive `[-30s, +5s]` database-clock window fails with `422 INVALID_OBSERVATION_TIME`. Omitted timestamps use receipt time. In-window stale observations and remembered ping IDs return `accepted: false`. |
+| Privacy | After `DELIVERED`, the owner sees `rider_id: null` and no live ETA or location. The former rider gets 404 on the order read. |
+| M7 | Default `LOCAL_TOOLS` and optional `MODEL_TOOLS` use the same owner-scoped reads and server rendering. Only fixed intent labels reach a configured provider. Saturation, 429, timeout and malformed calls produce `FALLBACK`. No live model was called. Intent tests cover examples, without estimating general language accuracy. |
+| Bonuses | Batching proposes a feasible two-order route after assignment, preserving nearest-first selection. Surge tightens the retry-backoff cap from 15 s to 3 s plus jitter after a failed search under pressure. Rate limits apply per process. |
+| Proxy | Default `TRUST_PROXY=false`. Only allow exact trusted proxy IPs or CIDRs. Both `true` and the hop count `'1'` fail startup. Verify SSE flushing and forwarded client identity on the chosen host. |
+| Database | Use direct or session-mode PostgreSQL with PostGIS, never transaction-mode PgBouncer. Budget `DB_POOL_MAX` (default 10) + 1 dedicated `LISTEN` session per API and `WORKER_POOL_MAX` (default 3) + 1 per worker. The [candidate template](../deploy/northflank/api.json) and local rehearsal use 4 and 1, up to seven runtime sessions for one API and one worker. Allow extra capacity for rollouts and administration. |
 
 ## Reproducing the results
 
@@ -11,6 +33,7 @@ npm ci
 npm run typecheck
 npm test
 npm run build
+npm audit --audit-level=high
 npm run simulate
 npm run simulate -- --mode=moving --orders=300 --riders=100 --seconds=120
 npm run simulate -- --mode=saturation --orders=300 --riders=100 --seconds=120
@@ -20,7 +43,7 @@ npm run streams -- --clients=300
 PG_BIN="$(pg_config --bindir)" npm run recovery
 ```
 
-The local suite passed **89 tests in six files**. [GitHub Actions also passed on 468e18c](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51091729820). The [workflow](../.github/workflows/ci.yml) builds the Docker targets, starts an API and two workers, runs the monitor probe and tests against PostgreSQL and PostGIS. It checks the HTTP evaluation, delivery smoke test, database audit, a 24-order simulation, 500 accelerated deliveries and 30 concurrent tracking clients. The full workloads below are separate local experiments. The [recovery drill](operations.md#recovery) requires a native non-root PostgreSQL installation with PostGIS.
+[GitHub Actions passed on the earlier revision 468e18c](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51091729820). The [workflow](../.github/workflows/ci.yml) builds the Docker targets, starts an API and two workers, runs the monitor probe and tests against PostgreSQL and PostGIS. It checks the HTTP evaluation, delivery smoke test, database audit, a 24-order simulation, 500 accelerated deliveries and 30 concurrent tracking clients. The full workloads below are separate local experiments. The [recovery drill](operations.md#recovery) requires a native non-root PostgreSQL installation with PostGIS.
 
 ### Test coverage
 
@@ -29,9 +52,10 @@ The local suite passed **89 tests in six files**. [GitHub Actions also passed on
 | [Core integration](../tests/core.test.ts) | Two API pools race identical order keys. Different orders compete for one payment event. Two workers are observed waiting on the last rider slot. Eight consumers compete for three slots. Tests cross cancellation with acceptance and pickup, recheck a closer rider after blocking, expire holds, recover missing jobs and resume parked work. |
 | [Live API](../tests/live.test.ts) | Actor counts and flag, real response validation against OpenAPI, SSE ownership, cross-instance reconnect, stale and hidden fixes, ETA, batch privacy, unsupported AI output, rate limits, a database session terminated before commit and an accept blocked beyond its deadline. |
 | [Units and generated cases](../tests/unit.test.ts) | Signed byte and time boundaries, invalid JSON, token refill, provider failover, the six valid two-order permutations and 300 generated route cases using seed 42. |
+| [M7 routing](../tests/support.test.ts) | English and Hinglish paraphrases, fixed provider input, invalid or multiple actions, quota errors and a stalled provider. The live suite also attempts an order switch, account revocation during selection and fabricated delay claims. |
 | [Evaluator regressions](../tests/evaluator.test.ts) | Malformed IDs and authorization, invalid dates and Unicode, exact integer fields, delayed and duplicate GPS, entry into range, cooldown, stale ETA, unsupported causes, per-owner stream quotas and deliberate history inconsistencies. |
 | [Reservation history](../tests/history.test.ts) | 50,000 synthetic intervals, nested overlaps, simultaneous slot and order constraints, adjacent intervals, empty intervals and an open-ended hold. |
-| [Operations](../tests/operations.test.ts) | Monitoring credential isolation, alert transitions and deduplication, malformed measurements, stream capacity and release, read timeout rollback and recovery from a transient dispatch fault. |
+| [Operations](../tests/operations.test.ts) | Managed startup with and without a mock key, pool limits, trusted proxies, request log redaction, monitoring credentials, alert deduplication, stream capacity, read timeout rollback and transient dispatch recovery. |
 | [HTTP evaluation](../simulator/evaluate.ts) | The exact published actor request and response keys, real expiry and reoffer, parallel duplicate decisions, signed webhook retries, live tracking, ownership and terminal delivery. |
 | [Smoke](../simulator/smoke.ts) | A live HTTP client signs a webhook, observes the payment gate, obtains and accepts an offer, reads streamed GPS, queries support and verifies the delivery receipt. |
 | [Database audit](../src/db/audit.sql) | Checks live order and slot overlap, capacity, expired acceptance, payment gate, queue or custody consistency, historical overlap, illegal transitions, duplicate payment effects, history gaps, missing idempotency keys, duplicate assignments, status versus timeline, delivery proof and refund state. |
@@ -39,6 +63,8 @@ The local suite passed **89 tests in six files**. [GitHub Actions also passed on
 A separate native backup rehearsal used `pg_dump -Fc` and `pg_restore` into an empty scratch database. All three synthetic receipts and their payments survived. Migrations passed their digest check and all 15 audits returned zero violations.
 
 ## Evaluator walkthrough
+
+Use the [technical defense sheet](walkthrough.md) for the SQL predicates, source locations and failure cases behind these steps.
 
 1. Start a clean synthetic instance with the [README commands](../README.md#run-the-evaluator-locally). Open [Swagger UI](http://127.0.0.1:3000/docs) and locate the actor hook, rider inbox and signed webhook. The actor hook issues customer, restaurant and rider identities. Admin access stays out of the public hook.
 2. Run `npm run evaluate` on a native build, or use the equivalent API container command. Follow the [assignment sequence](../README.md#from-ready-to-delivery) during the 30-second wait. Look for the first rider's stale 409, the replacement offer and delivery after eight concurrent acceptance requests.
@@ -61,6 +87,8 @@ An initial localhost.run tunnel timed out while reading the OpenAPI document. Th
 After the fix the full managed run used 72 JSON requests in the evaluator. The first and replacement offers were observed at 1,432 and 31,423 ms. The late acceptance was rejected, all eight parallel replacement decisions succeeded and the owner received an updated location, changed ETA and final stream closure. The independent smoke test completed a second delivery using the bodyless decision. Both orders were paid and delivered, the queue was empty and all 15 database checks returned zero. The external read-only probe also passed. This validates proxy compatibility during the test window. The final host still needs its own evidence.
 
 ## Load and recovery
+
+These historical results are from 22 December 2026 IST. The 50,000-order endurance test used **zero simulated travel time**. Its rate measures the local order lifecycle under accelerated completion. It cannot predict real delivery throughput or hosted capacity.
 
 ### Full order lifecycles
 

@@ -8,6 +8,11 @@ import type { Buckets } from '../auth/limit.js'
 import { fail } from '../errors.js'
 import { pathIds, schema } from '../contract.js'
 import { refreshPlan } from '../dispatch/route.js'
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    emptyRiderDecision?: boolean
+  }
+}
 type Params = { id: string }
 type Ping = Point & { timestamp?: string; ping_id?: string }
 export function riderRoutes(app: FastifyInstance, db: pg.Pool, cfg: Config, buckets: Buckets) {
@@ -46,7 +51,7 @@ export function riderRoutes(app: FastifyInstance, db: pg.Pool, cfg: Config, buck
       if (!r.valid) fail(422, 'INVALID_OBSERVATION_TIME')
       if (r.seen_at) return { accepted: true, seen_at: r.seen_at }
       const existing = await db.query('select seen_at from fixes where rider_id=$1', [req.actor.id])
-      return { accepted: false, seen_at: existing.rows[0].seen_at }
+      return { accepted: false, seen_at: existing.rows[0]?.seen_at ?? fail(503, 'LOCATION_UNAVAILABLE') }
     },
   )
   app.get<{ Params: Params }>(
@@ -65,7 +70,11 @@ export function riderRoutes(app: FastifyInstance, db: pg.Pool, cfg: Config, buck
   for (const action of ['accept', 'decline']) {
     app.post<{ Params: Params & { offerId: string } }>(
       '/api/riders/:id/offers/:offerId/' + action,
-      { schema: { params: pathIds('id', 'offerId') }, onRequest: [own, check, buckets.limit(12, 60)] },
+      {
+        config: { emptyRiderDecision: true },
+        schema: { params: pathIds('id', 'offerId') },
+        onRequest: [own, check, buckets.limit(12, 60)],
+      },
       async (req) => {
         if (
           req.body !== undefined &&

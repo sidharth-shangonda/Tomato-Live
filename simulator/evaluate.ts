@@ -3,6 +3,7 @@ import 'dotenv/config'
 import { createHmac, randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import assert from 'node:assert/strict'
+import { trackingEvents } from './tracking.js'
 
 const base = process.env.SMOKE_BASE_URL ?? 'http://127.0.0.1:' + (process.env.PORT || '3000')
 const secret = process.env.PAYMENT_WEBHOOK_SECRET
@@ -169,18 +170,11 @@ const stream = await fetch(base + order + '/track', {
   signal: AbortSignal.timeout(12000),
 })
 assert.ok(stream.body && stream.headers.get('content-type')?.startsWith('text/event-stream'))
-const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader()
-let buffer = ''
+const events = trackingEvents(stream.body)
 async function next() {
-  while (!buffer.includes('\n\n')) {
-    const result = await reader.read()
-    assert.ok(!result.done, 'SSE ended before expected state')
-    buffer += result.value
-  }
-  const end = buffer.indexOf('\n\n'),
-    frame = buffer.slice(0, end)
-  buffer = buffer.slice(end + 2)
-  const payload = JSON.parse(frame.split('data: ')[1])
+  const result = await events.next()
+  assert.ok(!result.done, 'SSE ended before expected state')
+  const payload = result.value.data
   assert.equal(payload.facts.order_id, id)
   return payload
 }
@@ -198,7 +192,7 @@ const final = await next()
 assert.equal(final.facts.status, 'DELIVERED')
 assert.equal(final.location.lat, null)
 assert.equal(final.facts.eta_at, null)
-assert.ok((await reader.read()).done)
+assert.ok((await events.next()).done)
 assert.equal((await call(order, owner)).status, 'DELIVERED')
 assert.deepEqual(await call('/api/orders', owner, input, 201, key), created[0])
 // Move synthetic supply away from the test pickup so a second run can use the same pin.

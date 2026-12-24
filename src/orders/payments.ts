@@ -97,14 +97,14 @@ export function parseBody(bytes: Buffer) {
 export function jsonParser(app: FastifyInstance, secret: string) {
   app.removeContentTypeParser('application/json')
   app.removeContentTypeParser('text/plain')
-  // A proxy can forward an empty, untyped POST as an empty chunked stream.
-  // Check the decoded bytes before accepting it, only on body-optional decisions.
+  // Clients may label zero-byte decisions as text or form data, even with chunked framing.
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (req, bytes, done) => {
+    const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase()
     if (
-      req.headers['content-type'] === undefined &&
-      req.headers['content-encoding'] === undefined &&
-      req.routeOptions.url?.startsWith('/api/riders/:id/offers/:offerId/') &&
-      bytes.length === 0
+      req.routeOptions.config.emptyRiderDecision &&
+      bytes.length === 0 &&
+      (req.headers['content-encoding'] ?? 'identity') === 'identity' &&
+      (type === undefined || type === 'text/plain' || type === 'application/x-www-form-urlencoded')
     ) {
       done(null, {})
       return
@@ -121,8 +121,7 @@ export function jsonParser(app: FastifyInstance, secret: string) {
         !verify(bytes, header(req, 'x-signature'), secret)
       )
         fail(401, 'BAD_SIGNATURE_OR_STALE')
-      const emptyDecision =
-        bytes.length === 0 && req.routeOptions.url?.startsWith('/api/riders/:id/offers/:offerId/')
+      const emptyDecision = bytes.length === 0 && req.routeOptions.config.emptyRiderDecision
       done(null, emptyDecision ? {} : parseBody(bytes))
     } catch (err) {
       done(err as Error, undefined)

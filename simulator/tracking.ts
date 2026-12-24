@@ -16,7 +16,12 @@ export async function track(
   })
   assert.equal(res.status, 200)
   assert.match(res.headers.get('content-type') ?? '', /^text\/event-stream/)
-  const reader = res.body!.getReader(),
+  for await (const { event, data, id } of trackingEvents(res.body!)) onFrame(event, data, id)
+}
+
+// A reconnect hint or heartbeat can arrive separately or in the same chunk as an event.
+export async function* trackingEvents(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader(),
     decoder = new TextDecoder()
   let buffer = ''
   for (;;) {
@@ -26,13 +31,13 @@ export async function track(
     const frames = buffer.split('\n\n')
     buffer = frames.pop()!
     for (const frame of frames) {
-      if (frame.startsWith(':')) continue
+      if (frame.startsWith(':') || /^retry: \d+$/.test(frame)) continue
       const event = /^event: (.+)$/m.exec(frame)?.[1],
         data = /^data: (.+)$/m.exec(frame)?.[1]
       assert.ok(event && data)
       const id = /^id: (.+)$/m.exec(frame)?.[1]
       assert.ok(id)
-      onFrame(event, JSON.parse(data), id)
+      yield { event, data: JSON.parse(data) as Frame, id }
     }
   }
 }

@@ -4,6 +4,7 @@ import { randomInt } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Api, type SeedResult, type Offer } from './client.js'
 import { required } from '../src/config.js'
+import { trackingEvents } from './tracking.js'
 
 // Exercise a deployed evaluator installation through HTTP only. Keep tokens out of logs.
 const base = process.env.SMOKE_BASE_URL ?? 'http://127.0.0.1:' + (process.env.PORT || '3000')
@@ -44,18 +45,11 @@ try {
     signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
   })
   assert.match(stream.headers.get('content-type') ?? '', /^text\/event-stream/)
-  const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader()
-  let buffer = ''
+  const events = trackingEvents(stream.body!)
   async function readFrame() {
-    while (!buffer.includes('\n\n')) {
-      const { done, value } = await reader.read()
-      assert.ok(!done, 'Stream closed early')
-      buffer += value
-    }
-    const end = buffer.indexOf('\n\n'),
-      frame = buffer.slice(0, end)
-    buffer = buffer.slice(end + 2)
-    return JSON.parse(frame.split('data: ')[1])
+    const result = await events.next()
+    assert.ok(!result.done, 'Stream closed early')
+    return result.value.data
   }
   const first = await readFrame()
   assert.equal(first.facts.order_id, id)

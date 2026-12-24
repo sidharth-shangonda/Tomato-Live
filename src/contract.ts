@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { FastifyInstance } from 'fastify'
 import { parse } from 'yaml'
-export const document = parse(readFileSync('docs/openapi.yaml', 'utf8'))
+import { projectRoot } from './config.js'
+export const document = parse(readFileSync(new URL('docs/openapi.yaml', projectRoot), 'utf8'))
 // Reuse the documented request schemas. The closed input graph contains no recursive refs.
 export function schema(name: string): Record<string, unknown> {
   const value = document.components.schemas[name]

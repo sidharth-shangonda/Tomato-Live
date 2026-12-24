@@ -6,8 +6,9 @@ import type { Buckets } from '../auth/limit.js'
 import type { Config } from '../config.js'
 import { pathIds } from '../contract.js'
 import { listen } from '../db/listen.js'
+import { transient } from '../db/pool.js'
 import { readOrder, snapshot } from './snapshot.js'
-import { fail } from '../errors.js'
+import { fail, HttpError } from '../errors.js'
 type Subscription = { notify: () => void; close: () => void }
 export function gateway(
   app: FastifyInstance,
@@ -75,6 +76,8 @@ export function gateway(
       let last: ReturnType<typeof snapshot> | undefined
       let lastWrite = Date.now(),
         blockedAt = 0
+      let failures = 0
+      let retry: NodeJS.Timeout | undefined
       const stream = { notify, close }
       const offOrder = subscribe('order_change' + order, stream)
       openByOwner.set(actor.id, open + 1)
@@ -95,6 +98,7 @@ export function gateway(
         clients.dec()
         clearInterval(timer)
         clearTimeout(expiry)
+        clearTimeout(retry)
         offOrder()
         offPosition()
         res.off('drain', notify)
@@ -119,7 +123,8 @@ export function gateway(
             : last.version !== current.version
               ? 'status'
               : last.location_revision !== current.location_revision ||
-                  last.location.lat !== current.location.lat
+                  last.location.lat !== current.location.lat ||
+                  last.location.lng !== current.location.lng
                 ? 'location'
                 : last.freshness.stale !== current.freshness.stale ||
                     last.facts.eta_at !== current.facts.eta_at
@@ -148,7 +153,8 @@ export function gateway(
         if (terminal) close()
       }
       function notify() {
-        if (closed) return
+        if (closed || retry) return
+        if (Date.now() >= actor.exp * 1000) return close()
         dirty = true
         if (running) return
         running = true
@@ -162,16 +168,26 @@ export function gateway(
                 break
               }
               blockedAt = 0
-              emit(await readOrder(db, order, actor.id))
+              const row = await readOrder(db, order, actor.id)
+              failures = 0
+              emit(row)
             }
-          } catch {
-            close()
+          } catch (err) {
+            if (closed || err instanceof HttpError || !transient(err) || failures >= 2) return close()
+            // Coalesce notifications while backing off. Every retry rechecks ownership.
+            const delay = 250 * 2 ** failures
+            failures++
+            retry = setTimeout(() => {
+              retry = undefined
+              notify()
+            }, delay)
           } finally {
             running = false
           }
         })()
       }
       // Always return a complete snapshot, then close the read/subscribe race with a second read.
+      res.write('retry: 3000\n\n')
       emit(initial)
       notify()
     },

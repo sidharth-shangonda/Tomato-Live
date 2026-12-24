@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import type pg from 'pg'
-import { isMain, required } from '../config.js'
+import { isMain, projectRoot, required } from '../config.js'
 import { pool } from './pool.js'
-const sql = readFileSync('src/db/audit.sql', 'utf8')
+const sql = readFileSync(new URL('src/db/audit.sql', projectRoot), 'utf8')
 const labels = [
   'order_overlap',
   'slot_overlap',

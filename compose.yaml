@@ -14,6 +14,8 @@ x-common: &common
   DATABASE_URL: postgres://tomato:${APP_PASSWORD:?Run npm run setup:compose}@db:5432/tomato_live
   JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
   PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?Provide an evaluation secret}
+  DB_POOL_MAX: "${DB_POOL_MAX:-10}"
+  WORKER_POOL_MAX: "${WORKER_POOL_MAX:-3}"
   DISPATCH_RADIUS_METERS: "${DISPATCH_RADIUS_METERS:-5000}"
   DISPATCH_POLL_MS: "${DISPATCH_POLL_MS:-200}"
   SURGE_ENABLED: "${SURGE_ENABLED:-true}"

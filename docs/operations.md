@@ -20,6 +20,8 @@ flowchart LR
 
 ## Hosting decision
 
+**[PENDING DEPLOYMENT]**. Phase 2 awaits host confirmation. The following options reflect the December 2026 review. Recheck eligibility, quotas and the zero-cost estimate before provisioning.
+
 **Recommended for the no-spend window through 31 January 2027** — one always-on Northflank Developer Sandbox service running the API and worker, plus one private PostGIS database. This fits the advertised resource counts. Northflank requires a verified payment method even on Sandbox. Proceed only with a verified free team, sufficient remaining quota and a zero-cost resource estimate. The account must stay on Sandbox. Free availability is best effort.
 
 **24 December 2026.** The Developer Sandbox team and its empty `Default` project are set up in `europe-west` (London). The only other free location offered was US Central. Reuse this project. Both the service and database forms require verification before creation. There is no running workload or assigned API hostname yet.
@@ -92,7 +94,9 @@ The separate `npm run evaluate` command exercises an actual offer timeout using 
 
 | Setting | Purpose |
 |---|---|
-| `DATABASE_URL` | Direct PostgreSQL connection for API and workers. The listener needs a session connection. Use verified TLS when the database is remote. |
+| `DATABASE_URL` | Direct or session-mode PostgreSQL with PostGIS. Both API and worker use session-scoped `LISTEN`. Never use transaction-mode PgBouncer. Use verified TLS when the database is remote. |
+| `DB_POOL_MAX`, `WORKER_POOL_MAX` | Integer bounds 1–100 per pool. Defaults 10 and 3. Add one listener per API and one per worker. The managed template explicitly sets 4 and 1 for up to seven runtime sessions. Its single migration client closes before serving. Budget separately for overlapping replicas, administration and backups. |
+| `TRUST_PROXY` | Defaults to `false`. In the API runtime, allow only exact trusted proxy IPs or CIDRs separated by commas. Never use `true` or a hop count such as `'1'`. The local Compose template leaves trust disabled. Verify the nearest untrusted client is used for IP limits after configuring ingress. |
 | `MIGRATION_DATABASE_URL` | Optional privileged migration connection for native use. The Compose migrator uses its own DB login. |
 | `TEST_DATABASE_URL`, `BENCH_DATABASE_URL` | Dedicated databases ending in `_test` and `_bench`. Their role must be able to create schemas, run migrations and terminate its own test connections. |
 | `POSTGRES_PASSWORD`, `APP_PASSWORD` | Compose-only database passwords generated as URL-safe hex. The init script provisions the runtime role and scratch databases when the volume is first created. A changed env file alone cannot rotate an existing database password. |
@@ -102,7 +106,7 @@ The separate `npm run evaluate` command exercises an actual offer timeout using 
 | `HOST`, `PORT`, `PUBLIC_PORT` | Native address defaults to `127.0.0.1:3000`. The container listens on port 3000. `PUBLIC_PORT` changes the Compose loopback port. |
 | `DISPATCH_RADIUS_METERS`, `DISPATCH_POLL_MS` | Defaults are 5,000 m and 200 ms, with a small idle jitter. The benchmark uses 80 ms. |
 | `BATCH_ENABLED`, `SURGE_ENABLED` | Both default on. Set either to `false` and restart API and workers to disable the feature. |
-| `OPENAI_API_KEY`, `SUPPORT_MODEL`, `SUPPORT_TIMEOUT_MS` | Optional Responses API tool choice. Choose a model available to your account that supports strict tool calls. Default timeout is 2,500 ms. Use a scoped key and set a provider spend limit. |
+| `OPENAI_API_KEY`, `SUPPORT_MODEL`, `SUPPORT_TIMEOUT_MS` | Leave the key unset for `LOCAL_TOOLS` and zero provider calls. Both entry points accept a runtime secret to opt into potentially billable `MODEL_TOOLS`. Keep it out of templates. Choose a model supporting [strict function calls](https://developers.openai.com/api/docs/guides/function-calling/). Timeout defaults to 2,500 ms (1–15,000 ms). The fifth concurrent request, errors and invalid calls use `FALLBACK`. |
 | `SMOKE_BASE_URL` | HTTP(S) origin for a smoke test, defaulting to local loopback. |
 | `METRICS_TOKEN` | Optional 64-character lowercase hex token for `GET /metrics`. Use a fresh `openssl rand -hex 32` value independent of all other credentials. New Compose setups generate it once. |
 | `SSE_MAX_STREAMS` | Per-API stream limit, default 1,000. Each customer also has a limit of eight concurrent streams. The lower limit applies. |

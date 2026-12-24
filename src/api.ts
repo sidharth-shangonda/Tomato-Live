@@ -1,7 +1,7 @@
 import { gateway } from './tracking/gateway.js'
 import { support } from './support/routes.js'
-import Fastify from 'fastify'
-import { readdirSync } from 'node:fs'
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
+import { migrationFiles } from './db/migrate.js'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { config, isMain, type Config } from './config.js'
 import { pool } from './db/pool.js'
@@ -14,14 +14,42 @@ import { Buckets } from './auth/limit.js'
 import { authorize } from './auth/tokens.js'
 import { Registry, Counter, Histogram, Gauge } from '@prometheus-io/client'
 
-export function createApi(cfg: Config, logging = false, provider?: typeof fetch) {
+// Only log the matched template and server-generated metadata, never request/response data.
+function logRequest(req: FastifyRequest, reply: FastifyReply, route: string, code?: string) {
+  const status = reply.statusCode
+  req.log[status >= 500 ? 'error' : 'info']({
+    method: req.method,
+    route,
+    status,
+    duration_ms: Math.round(reply.elapsedTime * 100) / 100,
+    code: status >= 400 ? (code ?? 'HTTP_ERROR') : undefined,
+  })
+}
+
+export function createApi(
+  cfg: Config,
+  logging: boolean | { write(line: string): void } = false,
+  provider?: typeof fetch,
+) {
   const app = Fastify({
-    logger: logging,
-    logController: new Fastify.LogController({ disableRequestLogging: true }),
+    logger: logging && {
+      ...(typeof logging === 'object' ? { stream: logging } : {}),
+      redact: {
+        paths: ['req', 'res', 'err', 'headers', 'body', 'query', 'url', 'lat', 'lng'],
+        remove: true,
+      },
+    },
+    trustProxy: cfg.trustProxy,
+    logController: new Fastify.LogController({
+      disableRequestLogging: true,
+      requestIdLogLabel: 'request_id',
+    }),
+    requestIdHeader: false,
     genReqId: () => randomUUID(),
     // Routing can fail before Fastify runs onRequest or the normal error handler.
     frameworkErrors(error, req, reply) {
       const invalid = ['FST_ERR_BAD_URL', 'FST_ERR_MAX_PARAM_LENGTH'].includes(error.code)
+      const code = invalid ? 'INVALID_INPUT' : 'INTERNAL'
       reply.raw.writeHead(invalid ? 400 : 500, {
         'x-request-id': req.id,
         'cache-control': 'no-store',
@@ -30,19 +58,20 @@ export function createApi(cfg: Config, logging = false, provider?: typeof fetch)
       reply.raw.end(
         JSON.stringify({
           error: {
-            code: invalid ? 'INVALID_INPUT' : 'INTERNAL',
+            code,
             message: invalid ? 'invalid input' : 'internal',
             request_id: req.id,
           },
         }),
       )
+      if (logging) logRequest(req, reply, 'unmatched', code)
     },
     bodyLimit: 32768,
     routerOptions: { ignoreTrailingSlash: true },
     requestTimeout: 15000,
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false, useDefaults: false } },
   })
-  const db = pool(cfg.url)
+  const db = pool(cfg.url, cfg.dbPoolMax)
   const buckets = new Buckets()
   const metrics = new Registry()
   const latency = new Histogram({
@@ -62,20 +91,26 @@ export function createApi(cfg: Config, logging = false, provider?: typeof fetch)
     labelNames: ['mode', 'reason'],
     registers: [metrics],
   })
+  const errorCodes = errors(app)
   app.addHook('onRequest', async (req, reply) => {
+    const route = req.routeOptions.url
+    if (logging && route === '/api/orders/:id/track') {
+      // Hijacked streams may disconnect without ever firing onResponse.
+      reply.raw.once('close', () => {
+        if (reply.raw.headersSent && reply.statusCode === 200) logRequest(req, reply, route)
+      })
+    }
     reply
       .header('x-request-id', req.id)
       .header('cache-control', 'no-store')
       .header('x-content-type-options', 'nosniff')
   })
   app.addHook('onResponse', async (req, reply) => {
-    if (req.routeOptions.url === '/api/orders/:id/track' && reply.statusCode === 200) return
-    latency.observe(
-      { route: req.routeOptions.url ?? 'unmatched', status: reply.statusCode },
-      reply.elapsedTime / 1000,
-    )
+    const route = req.routeOptions.url ?? 'unmatched'
+    if (route === '/api/orders/:id/track' && reply.statusCode === 200) return
+    if (logging) logRequest(req, reply, route, errorCodes.get(reply))
+    latency.observe({ route, status: reply.statusCode }, reply.elapsedTime / 1000)
   })
-  errors(app)
   jsonParser(app, cfg.payment)
   docs(app)
   orderRoutes(app, db, cfg, buckets)
@@ -83,7 +118,7 @@ export function createApi(cfg: Config, logging = false, provider?: typeof fetch)
   gateway(app, db, cfg, buckets, clients)
   support(app, db, cfg, buckets, tools, provider)
   app.get('/health/live', async () => ({ ok: true }))
-  const migrations = readdirSync('migrations').filter((name) => /^\d+_.*\.sql$/.test(name))
+  const migrations = migrationFiles()
   app.get('/health/ready', async () => {
     const result = await db
       .query(

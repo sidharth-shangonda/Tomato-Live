@@ -69,11 +69,40 @@ for (const action of ['accept', 'decline']) {
       const [offer] = await api.offers(rider)
       const path = '/api/riders/' + rider.id + '/offers/' + offer.offer_id + '/' + action
       expect(await chunked(path, '{}')).toBe(415)
-      expect(await chunked(path, '', 'text/plain')).toBe(415)
+      expect(await chunked(path, '', 'application/octet-stream')).toBe(415)
       expect(await chunked(path)).toBe(200)
     },
   )
+  it.each(['text/plain', 'application/x-www-form-urlencoded'])(
+    action + ' accepts only zero bytes with %s',
+    async (type) => {
+      await api.ping(rider)
+      await ready()
+      await work()
+      const [offer] = await api.offers(rider)
+      const path = '/api/riders/' + rider.id + '/offers/' + offer.offer_id + '/' + action
+      expect(await chunked(path, '{}', type)).toBe(415)
+      expect(await chunked(path, ' ', type)).toBe(415)
+      const headers = { 'content-type': type }
+      expect(
+        (await api.request(path, rider, '', { ...headers, 'content-encoding': 'gzip' })).status,
+      ).toBe(415)
+      const status =
+        action === 'accept'
+          ? (await api.request(path, rider, '', headers)).status
+          : await chunked(path, '', type + '; charset=UTF-8')
+      expect(status).toBe(200)
+    },
+  )
 }
+it.each(['text/plain', 'application/x-www-form-urlencoded'])(
+  'keeps %s out of payments, locations and orders even when empty',
+  async (type) => {
+    expect(await chunked('/api/payments/webhook', '', type)).toBe(415)
+    expect(await chunked(location(), '', type)).toBe(415)
+    expect((await api.request('/api/orders', customer, '', { 'content-type': type })).status).toBe(415)
+  },
+)
 it('does not accept an empty chunked payment or position update', async () => {
   expect(await chunked('/api/payments/webhook')).toBe(415)
   expect(await chunked(location())).toBe(415)
@@ -274,11 +303,12 @@ it('withholds ETA for a delayed device reading even when its server receipt is n
   try {
     const reader = stream.res.body!.pipeThrough(new TextDecoderStream()).getReader()
     let frame = ''
-    while (!frame.includes('\n\n')) {
+    while (!/\ndata: [^\n]+\n\n/.test(frame)) {
       const data = await reader.read()
       if (data.done) throw Error('early close')
       frame += data.value
     }
+    expect(frame).toMatch(/^retry: 3000\n\nid: /)
     const first = JSON.parse(frame.split('data: ')[1].split('\n')[0])
     expect(first.freshness.stale).toBe(true)
     expect(first.facts.eta_at).toBeNull()

@@ -2,7 +2,14 @@ import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import type pg from 'pg'
 import { pool, tx } from './pool.js'
-import { isMain, required } from '../config.js'
+import { isMain, projectRoot, required } from '../config.js'
+
+const directory = new URL('migrations/', projectRoot)
+export function migrationFiles() {
+  return readdirSync(directory)
+    .filter((name) => /^\d+_.*\.sql$/.test(name))
+    .sort()
+}
 
 export async function migrate(db: pg.Pool) {
   await tx(db, async (c) => {
@@ -12,10 +19,8 @@ export async function migrate(db: pg.Pool) {
     await c.query(
       'CREATE TABLE IF NOT EXISTS schema_migrations(name text primary key, digest text not null, applied_at timestamptz default now())',
     )
-    for (const file of readdirSync('migrations')
-      .filter((f) => /^\d+_.*\.sql$/.test(f))
-      .sort()) {
-      const sql = readFileSync('migrations/' + file, 'utf8')
+    for (const file of migrationFiles()) {
+      const sql = readFileSync(new URL(file, directory), 'utf8')
       const hash = createHash('sha256').update(sql).digest('hex')
       const { rows } = await c.query('select digest from schema_migrations where name=$1', [file])
       if (rows.length) {

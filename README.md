@@ -4,7 +4,7 @@
 
 A delivery backend for one city. Restaurants mark paid orders ready, workers reserve the nearest rider with a free slot, and customers follow their own deliveries over Server-Sent Events. The API and worker use one PostgreSQL database with PostGIS.
 
-[API contract](docs/openapi.yaml) · [System architecture](docs/architecture.md) · [Evaluator walkthrough](docs/validation.md#evaluator-walkthrough) · [Verification and measurements](docs/validation.md) · [Operations and deployment](docs/operations.md) · [Implementation plan](PLAN.md)
+[API contract](docs/openapi.yaml) · [System architecture](docs/architecture.md) · [Technical defense sheet](docs/walkthrough.md) · [Evaluator walkthrough](docs/validation.md#evaluator-walkthrough) · [Verification and measurements](docs/validation.md) · [Operations and deployment](docs/operations.md) · [Implementation plan](PLAN.md)
 
 ## Implementation progress
 
@@ -18,20 +18,20 @@ All seven mandatory backend areas, the three evaluation hooks and three bonus fe
 | M4 · Dispatch | Durable queue, nearest eligible rider, slot reservation, 30-second offers, expiry, retry and recovery. | [Worker](src/worker.ts) · [Transactions](migrations/002_dispatch.sql) |
 | M5 · Tracking | Owner-only SSE, ETA, reconnect snapshots, stale GPS handling and terminal closure. | [Gateway](src/tracking/gateway.ts) · [ETA](src/tracking/snapshot.ts) |
 | M6 · Payments | Exact-byte HMAC verification, replay protection and a paid-order gate. | [Webhook](src/orders/payments.ts) · [Tests](tests/core.test.ts) |
-| M7 · Support | Local intent classification, read-only tools, evidence-backed answers and operational delay codes. | [Tools](src/support/) · [Provider tests](tests/unit.test.ts) |
+| M7 · Support | English and Hinglish intent recognition, two read-only tools, server-rendered facts and operational delay codes. | [Tools](src/support/) · [Selector tests](tests/support.test.ts) · [Ownership tests](tests/live.test.ts) |
 | Evaluation | Actor setup, rider offer polling and the signed payment webhook. | [OpenAPI](docs/openapi.yaml) · [End-to-end client](simulator/smoke.ts) |
 | Bonuses | Feasible two-order routes, faster queue retries in high demand and rate limits. | [Route planner](src/dispatch/route.ts) · [Buckets](src/auth/limit.ts) · [SQL](migrations/002_dispatch.sql) |
 | Operations | Docker, migrations, bounded database reads, protected metrics, local alerts, restore and crash recovery. | [Compose](compose.yaml) · [Monitor](src/monitor.ts) · [Runbook](docs/operations.md) |
 
 ## Public evaluation status
 
-**No public API is currently live.** The temporary HTTPS endpoint used on 22 December 2026 has expired. As of 24 December, the free Northflank project exists in London. [Northflank requires card verification](https://northflank.com/pricing) before either the API or the private PostgreSQL database can be created. Both are pending. The [launch checklist](docs/operations.md#launch-on-a-free-northflank-team) covers the remaining steps for the 31 January 2027 availability target.
+**Public API — [PENDING DEPLOYMENT]**. Phase 2 is on hold pending host confirmation. The temporary HTTPS endpoint from 22 December 2026 has expired. The Northflank project reached account verification before provisioning. The [launch checklist](docs/operations.md#launch-on-a-free-northflank-team) describes one candidate configuration. Availability through 31 January 2027 remains an unverified target.
 
-The [GitHub Actions run for `796bf25`](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51415412596) passed the container build, all three evaluation hooks, real 30-second reassignment, delivery, database audit, simulation and concurrent tracking. It ran on an ephemeral runner. The hosted endpoint still needs its own evaluation.
+**25 December 2026 IST · Local verification.** The [managed rehearsal](docs/benchmarks/managed-m7.json) exercised all three evaluation hooks, including a real 30-second timeout. The evaluator and a second smoke client across a restart completed two paid deliveries using `LOCAL_TOOLS`. The queue was empty and all 15 database checks returned zero violations. The [earlier GitHub Actions run for `796bf25`](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51415412596) covered a previous revision on an ephemeral runner. The final host still needs independent HTTPS and streaming checks.
 
 **24 December 2026 · Sandbox preparation.** The [configuration templates](deploy/northflank/) cover a private PostgreSQL 17 database, runtime secrets and a single API container with a dispatch worker. In a [local rehearsal](docs/benchmarks/managed-small.json) with a 128 MiB V8 old-space limit, the server peaked at 105 MiB of resident memory. Both deliveries succeeded across a process restart, with all 15 database checks clean. Northflank's CPU limit, TLS and public streaming remain untested.
 
-**23 December 2026 · Local deployment rehearsal.** All 89 tests passed. The [single-container entry point](src/managed.ts) ran all three evaluation hooks on loopback, then restarted the API and worker against the same database. A second client completed another delivery. The [restart report](docs/benchmarks/managed-restart.json) shows two paid deliveries, an empty dispatch queue and zero violations across 15 database checks.
+**23 December 2026 · Local deployment rehearsal.** The [single-container entry point](src/managed.ts) ran all three evaluation hooks on loopback, then restarted the API and worker against the same database. A second client completed another delivery. The [restart report](docs/benchmarks/managed-restart.json) shows two paid deliveries, an empty dispatch queue and zero violations across 15 database checks.
 
 ### Temporary public HTTPS test · 22 December 2026
 
@@ -43,9 +43,9 @@ The [GitHub Actions run for `796bf25`](https://github.com/sidharth-shangonda/Tom
 
 The [HTTPS report](docs/benchmarks/public-preview.json) covers two paid deliveries, owner-only live tracking, GPS and ETA changes, support using local tools, terminal stream closure and zero violations across 15 checks. The [external health workflow](.github/workflows/public-health.yml) remains inactive until the stable origin is configured. The hosted AI adapter has been tested with simulated responses.
 
-## Evaluator audit · 22 December 2026
+## Evaluator audit
 
-The backend has **89 passing tests** across six suites. The latest cases cover [single-container startup and shutdown](tests/operations.test.ts) and [empty requests forwarded by proxies](tests/evaluator.test.ts). An independent [HTTP client](simulator/evaluate.ts) exercises the published contract without database access, mocked requests or clock adjustments. These are project tests, separate from the competition’s private evaluator.
+The local suite passed **158 tests in seven files** on 25 December 2026 IST. Typecheck and build passed. `npm audit --audit-level=high` reported `found 0 vulnerabilities`. The [M7 tests](tests/support.test.ts) use mocked provider calls, and the [managed tests](tests/operations.test.ts) cover startup with and without a key. An independent [HTTP client](simulator/evaluate.ts) exercises the published contract without database access, mocked requests or clock adjustments. These are project tests, separate from the competition’s private evaluator.
 
 | What the review found | Fix and verification |
 |---|---|
@@ -95,7 +95,11 @@ flowchart TB
 | Assignment safety | Order and rider locks, physical slots and three partial unique indexes | An outstanding offer consumes capacity. Replayed accepts cannot create a second assignment. |
 | Proximity | PostGIS `ST_DWithin`, exact distance, then rider ID | Equal distances have a deterministic winner. Workers recheck proximity and capacity after waiting for locks. |
 | Live visibility | PostgreSQL notifications, owner-scoped reads and a two-second repair poll | Reconnecting customers get current state. Stale positions lose their ETA after 15 seconds and disappear after 60. |
-| Support | Server-selected identity and order, allowlisted tools and deterministic rendering | The model can choose a read operation. Only stored facts and computed estimates appear in the response. |
+| Support | Authenticated customer, ownership-checked order ID and two read-only tools | The server renders stored facts, calculated estimates and evidence-based delay codes. |
+
+**How support works.** With no key, `LOCAL_TOOLS` uses a local Naive Bayes classifier. Setting `OPENAI_API_KEY` as a runtime secret enables optional `MODEL_TOOLS` in both API and managed mode. Only fixed intent labels leave the service. No customer text, IDs, GPS or customer credentials enter the model request. The selector allows four in-flight requests per API with a 2,500 ms default deadline. Busy slots, timeout, HTTP 429 and invalid calls use the local result as `FALLBACK`. Ownership is checked before selection and again in SQL. A complaint about cold food after 40 minutes can select `explain_delay`, but the cause stays `UNKNOWN` without supporting records.
+
+**Bonus scope.** After nearest-first assignment, the [planner](src/dispatch/route.ts) can propose a feasible two-order route for the same rider. When a search finds no eligible rider, [surge handling](migrations/002_dispatch.sql) tightens the exponential retry cap from 15 s to 3 s plus jitter under pressure. The radius and rider ranking stay fixed. Rate limits use per-instance token buckets.
 
 ### From READY to delivery
 
@@ -135,7 +139,7 @@ The [design notes](docs/architecture.md) explain the data model, race scenarios,
 
 ### Load and recovery
 
-**50,000 of 50,000 paid orders were delivered** in the accelerated local run. All 15 checks found zero violations at the midpoint and after completion. Pickup and delivery happened immediately after acceptance, so the measured rate excludes travel time.
+**50,000 of 50,000 paid orders were delivered** in the historical loopback endurance run. The client advanced pickup and delivery immediately after acceptance with zero simulated travel time. All 15 checks found zero violations at the midpoint and after completion. Cloud throughput, proxy latency and sustained public capacity remain unmeasured.
 
 | Local check | Observed outcome |
 |---|---|
@@ -202,6 +206,12 @@ npm run dev
 
 This builds TypeScript, checks migration digests, applies pending migrations and starts the API and two worker processes. Use a second terminal for `npm run smoke`. For independent processes run `npm run build`, `npm run migrate`, then `npm start` and `npm run worker` in separate terminals.
 
+### Network and connection limits
+
+- Keep `TRUST_PROXY=false` until the host supplies exact trusted proxy IPs or CIDRs. Use a comma-separated allowlist. The API rejects `true` and hop counts such as `'1'`. Set this in the API container environment when using a proxy. The local Compose file leaves trust off.
+- Use a direct or session-mode PostgreSQL URL with PostGIS. Never use transaction-mode PgBouncer. Each API needs up to `DB_POOL_MAX` connections (default 10) plus one dedicated `LISTEN` session. Each worker needs `WORKER_POOL_MAX` (default 3) plus one listener.
+- The [Northflank template](deploy/northflank/api.json) sets 4 and 1 for one API and one worker, up to **7 runtime sessions** including both listeners. Check the host quota and leave room for administration, migrations and overlapping restarts.
+
 ## Contract and test flow
 
 Send JSON as UTF-8. Use `Authorization: Bearer <token>` from the relevant actor. A rider is offline until the first valid GPS update. The example counts are adjustable. The first restaurant is at the supplied point and the others are within 200 metres.
@@ -228,6 +238,13 @@ curl -fsS http://127.0.0.1:3000/api/eval/actors \
 | `POST /api/orders/:id/status` | Assigned rider | `{"status":"PICKED_UP"}` then `{"status":"DELIVERED"}`. The slot is released on delivery. |
 
 An order remains `READY` during the offer and accepted assignment. The delivery state changes at pickup. The owner, owning restaurant or admin may send `CANCELLED` before pickup. Paid cancellations enter `REFUND_REVIEW`. This mock service records a review and never transfers money.
+
+**Contract boundaries**
+
+- Request objects use `additionalProperties: false`. Unknown fields return 400. The API does not coerce strings into numbers.
+- The optional GPS timestamp must fall within **[-30s, +5s]** of the database clock, inclusive. Outside that window the API returns `422 INVALID_OBSERVATION_TIME`. Omission uses server time. Older or replayed fixes in the window return `accepted: false`.
+- After `DELIVERED`, the receipt returns `rider_id: null`, the former rider loses read access and support hides the location and ETA.
+- Tracking starts with a `retry: 3000` control frame and an owner-scoped snapshot. On reconnect, replace the displayed state with the new snapshot. A terminal event closes an ongoing delivery stream.
 
 A key is scoped to its customer. Retrying an identical order returns the original 201, even after delivery. Reusing the key with different validated fields gives 409. Errors use `{"error":{"code":"PAYMENT_REQUIRED","message":"payment required","request_id":"<uuid>"}}`.
 
@@ -257,6 +274,7 @@ await fetch(base + '/api/payments/webhook', {
 npm run typecheck
 npm test
 npm run build
+npm audit --audit-level=high
 npm run simulate
 npm run simulate -- --mode=moving --orders=300 --riders=100 --seconds=120
 npm run simulate -- --mode=saturation --orders=300 --riders=100 --seconds=120

@@ -36,7 +36,8 @@
     "HOST": "0.0.0.0",
     "PORT": "3000",
     "SSE_MAX_STREAMS": "350",
-    "OPENAI_API_KEY": "",
+    "DB_POOL_MAX": "4",
+    "WORKER_POOL_MAX": "1",
     "NODE_OPTIONS": "--max-old-space-size=128"
   },
   "healthChecks": [

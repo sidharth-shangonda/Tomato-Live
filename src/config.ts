@@ -1,5 +1,9 @@
 import 'dotenv/config'
+import { isIP } from 'node:net'
 import { pathToFileURL } from 'node:url'
+
+// Tests load src/config.ts, while the runtime loads dist/src/config.js.
+export const projectRoot = new URL(import.meta.url.endsWith('.ts') ? '../' : '../../', import.meta.url)
 
 export function isMain(url: string) {
   return Boolean(process.argv[1]) && pathToFileURL(process.argv[1]).href === url
@@ -14,6 +18,15 @@ function numberSetting(key: string, def: number, max: number) {
   if (!Number.isInteger(n) || n < 1 || n > max) throw Error('Invalid ' + key)
   return n
 }
+function trustedProxies() {
+  const value = process.env.TRUST_PROXY?.trim()
+  if (!value || value === 'false' || value === '0') return false
+  const proxies = value.split(',').map((entry) => entry.trim())
+  // Require actual proxy addresses. Fastify validates the CIDR masks at startup.
+  if (proxies.some((entry) => !isIP(entry.split('/')[0])))
+    throw Error('TRUST_PROXY must be false or a list of proxy IPs or CIDRs')
+  return proxies
+}
 export function config() {
   const jwt = required('JWT_SECRET'),
     payment = required('PAYMENT_WEBHOOK_SECRET')
@@ -24,9 +37,12 @@ export function config() {
     throw Error('Use a separate 32-byte lowercase hex METRICS_TOKEN')
   return {
     metricsToken,
+    dbPoolMax: numberSetting('DB_POOL_MAX', 10, 100),
+    workerPoolMax: numberSetting('WORKER_POOL_MAX', 3, 100),
     streamLimit: numberSetting('SSE_MAX_STREAMS', 1000, 50000),
     url: required('DATABASE_URL'),
     host: process.env.HOST ?? '127.0.0.1',
+    trustProxy: trustedProxies(),
     port: numberSetting('PORT', 3000, 65535),
     jwt: new TextEncoder().encode(jwt),
     payment,

@@ -5,7 +5,7 @@ import { pool, sqlCode } from './db/pool.js'
 import { listen } from './db/listen.js'
 import { processOne, sweep, wakeWaiting } from './dispatch/queue.js'
 export async function runWorker(cfg: Config, signal: AbortSignal) {
-  const db = pool(cfg.url, 3),
+  const db = pool(cfg.url, cfg.workerPoolMax),
     id = randomUUID(),
     supply = new Set<string>()
   const close = listen(cfg.url, (channel, r) => {

@@ -1,10 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { randomBytes } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { Buckets } from '../src/auth/limit.js'
 import { Alerts, evaluate, sample } from '../src/monitor.js'
 import { createApi } from '../src/api.js'
 import { managed } from '../src/managed.js'
 import { config } from '../src/config.js'
 import { audit } from '../src/db/audit.js'
+import * as pools from '../src/db/pool.js'
 import { pool, tx } from '../src/db/pool.js'
 import { processOne } from '../src/dispatch/queue.js'
 import { Api } from '../simulator/client.js'
@@ -33,6 +36,54 @@ afterAll(async () => {
   await env?.dispose()
 })
 
+it('defaults to direct connections and rejects blanket or hop-only proxy trust', () => {
+  vi.stubEnv('TRUST_PROXY', undefined)
+  expect(config().trustProxy).toBe(false)
+  for (const value of ['true', '1', '127.0.0.1,invalid']) {
+    vi.stubEnv('TRUST_PROXY', value)
+    expect(() => config()).toThrow(/TRUST_PROXY/)
+  }
+})
+it('keys both public limits by the nearest untrusted client behind known proxies', async () => {
+  vi.stubEnv('TRUST_PROXY', '192.0.2.1, 192.0.2.8/30')
+  const server = createApi({ ...env.cfg, trustProxy: config().trustProxy })
+  const take = vi.spyOn(Buckets.prototype, 'take')
+  try {
+    for (const url of ['/api/eval/actors', '/api/payments/webhook']) {
+      for (const [peer, client] of [
+        ['192.0.2.1', '198.51.100.1'],
+        ['192.0.2.1', '198.51.100.2'],
+        ['203.0.113.1', '198.51.100.1'],
+      ]) {
+        await server.inject({
+          method: 'POST',
+          url,
+          remoteAddress: peer,
+          payload: {},
+          headers: { 'x-forwarded-for': '203.0.113.99, ' + client + ', 192.0.2.9' },
+        })
+        expect(take.mock.lastCall?.[0]).toBe(url + ':' + (peer === '192.0.2.1' ? client : peer))
+      }
+    }
+  } finally {
+    take.mockRestore()
+    await server.close()
+  }
+})
+it('loads the same migrations for managed startup and readiness outside the project root', async () => {
+  const cwd = process.cwd()
+  try {
+    process.chdir(fileURLToPath(new URL('.', import.meta.url)))
+    const instance = await managed({ ...env.cfg, host: '127.0.0.1', port: 0 })
+    try {
+      await until(async () => (await instance.app.inject('/health/ready')).statusCode === 200, 'ready')
+    } finally {
+      await instance.app.close()
+    }
+  } finally {
+    process.chdir(cwd)
+  }
+})
 it('rejects weak or shared monitoring credentials and invalid stream caps', () => {
   vi.stubEnv('METRICS_TOKEN', 'short')
   expect(() => config()).toThrow(/METRICS_TOKEN/)
@@ -43,10 +94,129 @@ it('rejects weak or shared monitoring credentials and invalid stream caps', () =
   vi.stubEnv('SSE_MAX_STREAMS', '0')
   expect(() => config()).toThrow(/SSE_MAX_STREAMS/)
 })
+it('logs only server metadata and the public error code, including for routing errors', async () => {
+  const lines: string[] = []
+  const server = createApi(env.cfg, { write: (line) => lines.push(line) })
+  try {
+    const {
+      riders: [rider],
+    } = await api.seed()
+    const url = '/api/riders/' + rider.id + '/location?trace=private-query'
+    const ok = await server.inject({
+      method: 'POST',
+      url,
+      headers: {
+        authorization: 'Bearer ' + rider.token,
+        'x-signature': 'private-signature',
+        'x-metrics-token': 'private-metrics',
+        'request-id': 'private-id',
+      },
+      payload: { lat: 18.123456, lng: 73.654321 },
+    })
+    expect(ok.statusCode).toBe(200)
+    const responses = [
+      await server.inject({ method: 'POST', url, payload: { text: 'private-body' } }),
+      await server.inject('/api/orders/%ZZ?secret=private-query'),
+      await server.inject('/private-path'),
+      await server.inject('/health/ready'),
+    ]
+    const output = lines.join('')
+    for (const marker of [
+      'private-',
+      rider.token,
+      rider.id,
+      '18.123456',
+      '73.654321',
+      'Bearer ',
+      'headers',
+      'body',
+    ])
+      expect(output.includes(marker)).toBe(false)
+    const logs = lines.map((line) => JSON.parse(line))
+    expect(logs).toHaveLength(5)
+    expect(logs[0]).toMatchObject({
+      method: 'POST',
+      route: '/api/riders/:id/location',
+      status: 200,
+      request_id: ok.headers['x-request-id'],
+    })
+    expect(logs[0]).not.toHaveProperty('code')
+    for (const log of logs) expect(log.duration_ms).toBeGreaterThanOrEqual(0)
+    expect(responses.map((r) => r.statusCode)).toEqual([401, 400, 404, 503])
+    responses.forEach((r, i) => {
+      expect(logs[i + 1]).toMatchObject({
+        status: r.statusCode,
+        request_id: r.headers['x-request-id'],
+        code: r.json().error.code,
+      })
+    })
+  } finally {
+    await server.close()
+  }
+})
+it('bounds API and worker pools independently and rejects invalid limits', async () => {
+  for (const name of ['DB_POOL_MAX', 'WORKER_POOL_MAX']) {
+    for (const bad of ['0', '1.5', '101', 'bad']) {
+      vi.stubEnv(name, bad)
+      expect(() => config()).toThrow(name)
+    }
+    vi.stubEnv(name, undefined)
+  }
+  expect(config()).toMatchObject({ dbPoolMax: 10, workerPoolMax: 3 })
+  vi.stubEnv('DB_POOL_MAX', '4')
+  vi.stubEnv('WORKER_POOL_MAX', '1')
+  const { dbPoolMax, workerPoolMax } = config()
+  const created = vi.spyOn(pools, 'pool')
+  try {
+    const instance = await managed({ ...env.cfg, dbPoolMax, workerPoolMax, host: '127.0.0.1', port: 0 })
+    try {
+      // Migration, API, worker. LISTEN uses dedicated clients outside these pools.
+      expect(created.mock.calls.map((args) => args[1])).toEqual([1, 4, 1])
+    } finally {
+      await instance.app.close()
+    }
+  } finally {
+    created.mockRestore()
+  }
+})
+it.each([
+  [undefined, 'LOCAL_TOOLS'],
+  ['MOCK-ONLY', 'MODEL_TOOLS'],
+] as const)('starts managed with key %s and serves grounded support via %s', async (key, mode) => {
+  vi.stubEnv('OPENAI_API_KEY', key)
+  const cfg = { ...env.cfg, aiKey: config().aiKey, port: 0, host: '127.0.0.1' }
+  const provider = vi.fn<typeof fetch>(async () =>
+    Response.json({
+      output: [{ type: 'function_call', name: 'explain_delay', arguments: '{}' }],
+    }),
+  )
+  const instance = await managed(cfg, cfg.url, false, provider)
+  try {
+    expect(provider).not.toHaveBeenCalled()
+    const client = new Api(instance.base, cfg.payment)
+    const {
+      customers: [owner],
+      restaurants: [shop],
+    } = await client.seed()
+    const { id } = await client.create(owner, shop)
+    const result = await client.ok('/api/support/ask', owner, {
+      order_id: id,
+      question: 'payment stuck?',
+    })
+    expect(result).toMatchObject({
+      mode,
+      tool: 'explain_delay',
+      delay_reason: 'PAYMENT_PENDING',
+      facts: { order_id: id, status: 'PLACED', eta_at: null },
+    })
+    expect(provider).toHaveBeenCalledTimes(key ? 1 : 0)
+  } finally {
+    await instance.app.close()
+  }
+})
 it('starts the managed API and dispatch together and removes its heartbeat on shutdown', async () => {
   const cfg = { ...env.cfg, port: 0, host: '127.0.0.1', poll: 25 }
   await expect(managed({ ...cfg, eval: false })).rejects.toThrow(/EVAL_ENABLED/)
-  await expect(managed({ ...cfg, aiKey: 'test' })).rejects.toThrow(/OPENAI_API_KEY/)
   const instance = await managed(cfg)
   const client = new Api(instance.base, cfg.payment)
   try {
