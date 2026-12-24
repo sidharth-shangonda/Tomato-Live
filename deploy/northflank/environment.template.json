@@ -1,0 +1,26 @@
+{
+  "name": "tomato-runtime",
+  "type": "secret",
+  "secretType": "environment",
+  "priority": 10,
+  "addonDependencies": [
+    {
+      "addonId": "tomato-db",
+      "keys": [
+        {
+          "keyName": "POSTGRES_URI",
+          "aliases": [
+            "DATABASE_URL"
+          ]
+        }
+      ]
+    }
+  ],
+  "secrets": {
+    "variables": {
+      "JWT_SECRET": "REPLACE",
+      "METRICS_TOKEN": "REPLACE",
+      "PAYMENT_WEBHOOK_SECRET": "whsec_aiopen_r2_test"
+    }
+  }
+}

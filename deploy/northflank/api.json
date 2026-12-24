@@ -1,0 +1,74 @@
+{
+  "name": "tomato-api",
+  "billing": {
+    "deploymentPlan": "nf-compute-10"
+  },
+  "deployment": {
+    "instances": 1,
+    "docker": {
+      "configType": "customCommand",
+      "customCommand": "node dist/src/managed.js"
+    }
+  },
+  "vcsData": {
+    "projectUrl": "https://github.com/sidharth-shangonda/Tomato-Live",
+    "projectType": "github",
+    "projectBranch": "main"
+  },
+  "buildSettings": {
+    "dockerfile": {
+      "buildEngine": "buildkit",
+      "dockerFilePath": "/Dockerfile",
+      "dockerWorkDir": "/"
+    }
+  },
+  "disabledCI": true,
+  "ports": [
+    {
+      "name": "http",
+      "internalPort": 3000,
+      "public": true,
+      "protocol": "HTTP"
+    }
+  ],
+  "runtimeEnvironment": {
+    "EVAL_ENABLED": "true",
+    "HOST": "0.0.0.0",
+    "PORT": "3000",
+    "SSE_MAX_STREAMS": "350",
+    "OPENAI_API_KEY": "",
+    "NODE_OPTIONS": "--max-old-space-size=128"
+  },
+  "healthChecks": [
+    {
+      "type": "livenessProbe",
+      "protocol": "HTTP",
+      "path": "/health/live",
+      "port": 3000,
+      "initialDelaySeconds": 5,
+      "periodSeconds": 15,
+      "timeoutSeconds": 4,
+      "failureThreshold": 4
+    },
+    {
+      "type": "readinessProbe",
+      "protocol": "HTTP",
+      "path": "/health/ready",
+      "port": 3000,
+      "initialDelaySeconds": 3,
+      "periodSeconds": 10,
+      "timeoutSeconds": 8,
+      "failureThreshold": 3
+    },
+    {
+      "type": "startupProbe",
+      "protocol": "HTTP",
+      "path": "/health/live",
+      "port": 3000,
+      "initialDelaySeconds": 3,
+      "periodSeconds": 5,
+      "timeoutSeconds": 3,
+      "failureThreshold": 25
+    }
+  ]
+}

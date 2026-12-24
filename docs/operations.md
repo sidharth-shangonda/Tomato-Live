@@ -37,7 +37,15 @@ If card verification is unavailable, the strongest alternative for an eligible f
 
 ### Launch on a free Northflank team
 
-1. Complete the [CLI browser login](https://northflank.com/docs/v1/api/use-the-cli) or sign into the dashboard. Check the team is on Developer Sandbox, review any existing resource usage and create a dedicated evaluation project if the free project slot is available. Stop if any step requires a paid plan or charge. Keep the database private.
+The following request templates match the shapes in `@northflank/js-client` 0.13.1. They have been checked offline only. The resource sizes come from the London Sandbox forms on 24 December. **Plan identifiers alone do not guarantee a zero price.** Recheck the plan and resource estimate before provisioning.
+
+| Resource | Prepared settings |
+|---|---|
+| [Database](../deploy/northflank/postgres.json) | One private PostgreSQL 17 instance, 0.2 shared vCPU, 512 MB memory, 6 GB disk. Confirm PostGIS availability after creation. |
+| [Runtime secret group](../deploy/northflank/environment.template.json) | Use a private copy or the dashboard. Replace both `REPLACE` values with independent secrets there. Keep this project dedicated to Tomato Live because the group is project-wide. |
+| [Combined service](../deploy/northflank/api.json) | One replica, 0.1 shared vCPU, 256 MB memory. The 128 MiB old-space setting limits one part of the Node heap. It does not cap process memory. The service form requires a Git connection. Limit access to this repository. |
+
+1. Complete the [CLI browser login](https://northflank.com/docs/v1/api/use-the-cli) or sign into the dashboard. Confirm the active team is on Developer Sandbox and the existing project is `default` in `europe-west`. Stop if the account is unverified, quota is insufficient, or a paid plan or charge is required. Keep the database private.
 2. Add PostgreSQL with PostGIS on a free plan in the project. Prefer PostgreSQL 17. Check that `SELECT name,default_version FROM pg_available_extensions WHERE name='postgis'` returns a row. Enable the extension with a database owner if the application role cannot. The migrations use raw PostgreSQL connections with session-scoped LISTEN. Avoid a transaction-pooling URL.
 3. Follow the [Node deployment guide](https://northflank.com/guides/how-to-deploy-a-nodejs-application) for linking `POSTGRES_URI` to `DATABASE_URL` in a runtime secret group. Generate an independent `JWT_SECRET` with `openssl rand -hex 32`. For protected monitoring generate another value as `METRICS_TOKEN`. Keep credentials out of build arguments and Git. Set `PAYMENT_WEBHOOK_SECRET` to the published mock value `whsec_aiopen_r2_test`, `EVAL_ENABLED=true`, `HOST=0.0.0.0` and `PORT=3000`. Leave `OPENAI_API_KEY` empty.
 4. Create one combined service from [the public Git repository](https://github.com/sidharth-shangonda/Tomato-Live) using the root Dockerfile, one free replica and the runtime command `node dist/src/managed.js`. Confirm the build revision before release and disable unattended changes during judging. The [entry point](../src/managed.ts) applies checksum-verified migrations under the database advisory lock and starts one worker loop and the API with separate pools. They restart together. The default Docker command starts only the API because Compose provides the other processes separately.

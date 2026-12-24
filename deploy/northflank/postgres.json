@@ -1,0 +1,11 @@
+{
+  "name": "tomato-db",
+  "type": "postgresql",
+  "version": "17",
+  "externalAccessEnabled": false,
+  "billing": {
+    "deploymentPlan": "nf-compute-20",
+    "replicas": 1,
+    "storage": 6144
+  }
+}
