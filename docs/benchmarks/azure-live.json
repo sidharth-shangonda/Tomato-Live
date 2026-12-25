@@ -1,0 +1,334 @@
+{
+  "verified_utc": "2026-12-25T17:07:35Z",
+  "origin": "https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com",
+  "application_commit": "b858260b50c403c63865b139f61fa215aecb505c",
+  "compose_override_sha256": "c65e61593feae9fd123089c48b533bc5ff96675623e6717f80de6dd5ea7a0734",
+  "ci": {
+    "url": "https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51648513412",
+    "result": "success"
+  },
+  "manual_public_health": {
+    "url": "https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51819355037",
+    "result": "success",
+    "step": "success",
+    "time": "2026-12-25T17:07:35Z"
+  },
+  "monitoring": {
+    "github_scheduled": {
+      "url": "https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51814834302",
+      "time": "2026-12-25T16:30:24Z",
+      "result": "success"
+    },
+    "github_scheduled_runs_from_0902_to_1703_utc": 1,
+    "vm_timer_utc": "13 and 43 minutes past each hour in December 2026 and January 2027",
+    "vm_timer_manual_check": {
+      "at": "2026-12-25T17:04:35.101Z",
+      "ok": true,
+      "attempt": 1
+    },
+    "limitation": "The VM check cannot run during a host outage.",
+    "first_manual_run": "https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51759591551",
+    "local_recheck_utc": "2026-12-25T17:07:28Z"
+  },
+  "environment": {
+    "location": "indonesiacentral",
+    "zone": 2,
+    "vm": "Standard_B2als_v2",
+    "vcpu": 2,
+    "ram_gib": 4,
+    "os_disk_gib": 32,
+    "ubuntu": "24.04",
+    "postgres": "17.5",
+    "postgis": "3.5.2",
+    "api": 1,
+    "workers": 2,
+    "proxy": "Caddy",
+    "ntp_synchronized": true,
+    "swap_gib": 2,
+    "ssh": "restricted to one IPv4 address, keys only"
+  },
+  "public_https": {
+    "ports": {
+      "80": "reachable",
+      "443": "reachable",
+      "3000": "unreachable",
+      "5432": "unreachable"
+    },
+    "tls": {
+      "hostname_verified": true,
+      "issuer": "Let's Encrypt YE2",
+      "not_after": "Mar 25 08:02:45 2027 GMT",
+      "version": "TLSv1.3"
+    },
+    "http": {
+      "/": 200,
+      "/docs": 200,
+      "/docs/swagger.css": 200,
+      "/docs/swagger.js": 200,
+      "/docs/openapi.json": 200,
+      "/health/live": 200,
+      "/health/ready": 200,
+      "/metrics": 401
+    },
+    "initial_attempt": "First evaluator timed out on a pre-accept pickup request. A fresh synthetic rider completed that order over HTTPS before retry. Cause undetermined.",
+    "evaluate": {
+      "ok": true,
+      "actors": {
+        "riders": 100,
+        "restaurants": 10,
+        "customers": 200
+      },
+      "active_riders": 2,
+      "json_requests": 72,
+      "first_offer_observed_ms": 335,
+      "replacement_offer_observed_ms": 30774,
+      "original_present_at_25s": true,
+      "stale_accept_http": 409,
+      "concurrent_accepts": 8,
+      "payment_event_posts": 5,
+      "sse_location_change": true,
+      "terminal_stream_closed": true,
+      "support": "LOCAL_TOOLS",
+      "final_status": "DELIVERED"
+    },
+    "smoke": {
+      "ok": true,
+      "status": "DELIVERED",
+      "tracking": "terminal",
+      "support": "LOCAL_TOOLS"
+    },
+    "stream": {
+      "ok": true,
+      "client": "curl -N",
+      "frames": [
+        {
+          "ms": 584,
+          "frame": "retry: 3000"
+        },
+        {
+          "ms": 584,
+          "frame": "snapshot",
+          "status": "READY"
+        },
+        {
+          "ms": 1948,
+          "frame": "location",
+          "status": "READY"
+        },
+        {
+          "ms": 2680,
+          "frame": "status",
+          "status": "PICKED_UP"
+        },
+        {
+          "ms": 3361,
+          "frame": "terminal",
+          "status": "DELIVERED"
+        }
+      ],
+      "changed_eta_and_location": true,
+      "closed_ms": 3364,
+      "curl_exit": 0
+    },
+    "actor_limit": {
+      "invalid_requests": 16,
+      "varying_spoofed_xff": true,
+      "http_400": 12,
+      "http_429": 4,
+      "elapsed_ms": 1294,
+      "second_origin_http": 400,
+      "further_spoof_http": 429
+    },
+    "restart": {
+      "start_utc": "2026-12-25T09:05:22+00:00",
+      "restarted": [
+        "api",
+        "worker-1",
+        "worker-2"
+      ],
+      "precheck": 200,
+      "last_ready": 200,
+      "elapsed_including_ssh_ms": 4471,
+      "samples_ms_http": [
+        {
+          "ms": 558,
+          "http": 200
+        },
+        {
+          "ms": 1455,
+          "http": 200
+        },
+        {
+          "ms": 2414,
+          "http": 502
+        },
+        {
+          "ms": 3401,
+          "http": 502
+        },
+        {
+          "ms": 4471,
+          "http": 200
+        }
+      ]
+    },
+    "evaluate_after_restart": {
+      "ok": true,
+      "actors": {
+        "riders": 100,
+        "restaurants": 10,
+        "customers": 200
+      },
+      "active_riders": 2,
+      "json_requests": 72,
+      "first_offer_observed_ms": 385,
+      "replacement_offer_observed_ms": 30790,
+      "original_present_at_25s": true,
+      "stale_accept_http": 409,
+      "concurrent_accepts": 8,
+      "payment_event_posts": 5,
+      "sse_location_change": true,
+      "terminal_stream_closed": true,
+      "support": "LOCAL_TOOLS",
+      "final_status": "DELIVERED"
+    },
+    "stream_after_root_rewrite": {
+      "ok": true,
+      "client": "curl -N",
+      "frames": [
+        {
+          "ms": 509,
+          "frame": "retry: 3000"
+        },
+        {
+          "ms": 509,
+          "frame": "snapshot",
+          "status": "READY"
+        },
+        {
+          "ms": 1946,
+          "frame": "location",
+          "status": "READY"
+        },
+        {
+          "ms": 2646,
+          "frame": "status",
+          "status": "PICKED_UP"
+        },
+        {
+          "ms": 3392,
+          "frame": "terminal",
+          "status": "DELIVERED"
+        }
+      ],
+      "changed_eta_and_location": true,
+      "closed_ms": 3394,
+      "curl_exit": 0
+    }
+  },
+  "live_database": {
+    "accepted_assignments_per_successful_evaluator_order": [
+      1,
+      1
+    ],
+    "payments_per_successful_evaluator_order": [
+      1,
+      1
+    ],
+    "payment_events_per_successful_evaluator_order": [
+      1,
+      1
+    ],
+    "queue_depth_after_tests": 0,
+    "audit_before_and_after_restart": {
+      "order_overlap": 0,
+      "slot_overlap": 0,
+      "over_capacity": 0,
+      "expired_accept": 0,
+      "payment_gate": 0,
+      "queue_or_custody": 0,
+      "historical_overlap": 0,
+      "illegal_transition": 0,
+      "duplicate_payment": 0,
+      "missing_history": 0,
+      "missing_key": 0,
+      "duplicate_assignment": 0,
+      "status_history": 0,
+      "delivery_proof": 0,
+      "refund_state": 0
+    },
+    "delivered_synthetic_orders_after_recheck": 6,
+    "audit_violations_after_recheck": 0
+  },
+  "isolated_vm_simulation": {
+    "scope": "verify container on the Azure VM, local HTTP and separate workers on a scratch schema in tomato_bench, excluding public TLS and network latency",
+    "ok": true,
+    "mode": "moving",
+    "orders": 200,
+    "riders": 100,
+    "seed": 42,
+    "workers": 2,
+    "admission_seconds": 60,
+    "elapsed_ms": 66964,
+    "at_window": {
+      "total": 200,
+      "completed": 177,
+      "cancelled": 0,
+      "waiting": 0,
+      "held": 2,
+      "active": 21,
+      "ever_assigned": 198,
+      "expired": 0,
+      "payments": 200,
+      "parked": 0
+    },
+    "after_drain": {
+      "total": 200,
+      "completed": 200,
+      "cancelled": 0,
+      "waiting": 0,
+      "held": 0,
+      "active": 0,
+      "ever_assigned": 200,
+      "expired": 0,
+      "payments": 200,
+      "parked": 0
+    },
+    "pings": 1400,
+    "duplicate_accept_requests": 40,
+    "replayed_webhooks": 29,
+    "error_count": 0,
+    "api_ms": {
+      "samples": 9584,
+      "p50": 2.29,
+      "p95": 135.24,
+      "p99": 314.09
+    },
+    "ready_to_offer_ms": {
+      "samples": 200,
+      "p50": 34.34,
+      "p95": 75.47,
+      "p99": 86.6
+    },
+    "ready_to_accept_ms": {
+      "samples": 200,
+      "p50": 497.46,
+      "p95": 999.58,
+      "p99": 1010.93
+    },
+    "sse_snapshots": 12,
+    "sse_terminals": 12,
+    "sse_location_ms": {
+      "samples": 13,
+      "p50": 107,
+      "p95": 157,
+      "p99": 157
+    },
+    "checks_at_window_and_after_drain": 15,
+    "violations_at_window": 0,
+    "violations_after_drain": 0,
+    "scratch_schemas_remaining": 0
+  },
+  "caddyfile_sha256": "690ed36b94467d9d160e86dcae39f8fb475ae10ef7cc8880216599128cd2d4bf",
+  "verification_started_utc": "2026-12-25T09:01:00Z"
+}

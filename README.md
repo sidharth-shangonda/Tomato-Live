@@ -2,6 +2,8 @@
 
 [![Verify backend](https://github.com/sidharth-shangonda/Tomato-Live/actions/workflows/ci.yml/badge.svg)](https://github.com/sidharth-shangonda/Tomato-Live/actions/workflows/ci.yml)
 
+**[Live API docs](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/docs) · [Readiness](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/health/ready) · [OpenAPI JSON](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/docs/openapi.json)**
+
 A delivery backend for one city. Restaurants mark paid orders ready, workers reserve the nearest rider with a free slot, and customers follow their own deliveries over Server-Sent Events. The API and worker use one PostgreSQL database with PostGIS.
 
 [API contract](docs/openapi.yaml) · [System architecture](docs/architecture.md) · [Technical defense sheet](docs/walkthrough.md) · [Evaluator walkthrough](docs/validation.md#evaluator-walkthrough) · [Verification and measurements](docs/validation.md) · [Operations and deployment](docs/operations.md) · [Implementation plan](PLAN.md)
@@ -25,9 +27,19 @@ All seven mandatory backend areas, the three evaluation hooks and three bonus fe
 
 ## Public evaluation status
 
-**Public API — [PENDING DEPLOYMENT]**. Phase 2 is on hold pending host confirmation. The temporary HTTPS endpoint from 22 December 2026 has expired. The Northflank project reached account verification before provisioning. The [launch checklist](docs/operations.md#launch-on-a-free-northflank-team) describes one candidate configuration. Availability through 31 January 2027 remains an unverified target.
+**Azure for Students · 25 December 2026**
 
-**25 December 2026 IST · Local verification.** The [managed rehearsal](docs/benchmarks/managed-m7.json) exercised all three evaluation hooks, including a real 30-second timeout. The evaluator and a second smoke client across a restart completed two paid deliveries using `LOCAL_TOOLS`. The queue was empty and all 15 database checks returned zero violations. The [earlier GitHub Actions run for `796bf25`](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51415412596) covered a previous revision on an ephemeral runner. The final host still needs independent HTTPS and streaming checks.
+**API base URL** [https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com)
+
+Application [`b858260`](https://github.com/sidharth-shangonda/Tomato-Live/commit/b858260b50c403c63865b139f61fa215aecb505c) · [Verify backend passed](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51648513412) · Public API health passed on [manual](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51819355037) and [scheduled](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51814834302) runs.
+
+The public HTTPS evaluator passed before and after restarting the API and both workers. Each run created 100 riders, 10 restaurants and 200 customers. The replacement offer appeared after 30.774 s and 30.790 s respectively. Both late accepts returned 409. In each run eight concurrent accepts produced one assignment and five signed webhook posts produced one payment. All 15 database checks returned zero violations.
+
+The first attempt timed out during a premature pickup request. A synthetic rider completed that order before the two successful runs. The [verification record](docs/validation.md#azure-verification) includes the timeout, a separate `curl -N` trace, the restart and an isolated 200-order VM simulation. See the [sanitized results](docs/benchmarks/azure-live.json) and [operating guide](docs/operations.md#azure-deployment) for monitoring through 31 January 2027. These are project checks, independent of the competition's private evaluator.
+
+### Earlier rehearsals
+
+**25 December 2026 IST · Local verification.** The [managed rehearsal](docs/benchmarks/managed-m7.json) exercised all three evaluation hooks, including a real 30-second timeout. The evaluator and a second smoke client across a restart completed two paid deliveries using `LOCAL_TOOLS`. The queue was empty and all 15 database checks returned zero violations. The [earlier GitHub Actions run for `796bf25`](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51415412596) covered a previous revision on an ephemeral runner.
 
 **24 December 2026 · Sandbox preparation.** The [configuration templates](deploy/northflank/) cover a private PostgreSQL 17 database, runtime secrets and a single API container with a dispatch worker. In a [local rehearsal](docs/benchmarks/managed-small.json) with a 128 MiB V8 old-space limit, the server peaked at 105 MiB of resident memory. Both deliveries succeeded across a process restart, with all 15 database checks clean. Northflank's CPU limit, TLS and public streaming remain untested.
 
@@ -41,7 +53,7 @@ All seven mandatory backend areas, the three evaluation hooks and three bonus fe
 | `GET /api/riders/:id/offers` | First offer observed at 1.432 s, still present at 25 s. Replacement at 31.423 s. The expired acceptance returned 409. Eight parallel replacement accepts led to one assignment. |
 | `POST /api/payments/webhook` | A modified signed body returned 401. Five concurrent submissions of the correctly signed event succeeded without a duplicate payment effect. |
 
-The [HTTPS report](docs/benchmarks/public-preview.json) covers two paid deliveries, owner-only live tracking, GPS and ETA changes, support using local tools, terminal stream closure and zero violations across 15 checks. The [external health workflow](.github/workflows/public-health.yml) remains inactive until the stable origin is configured. The hosted AI adapter has been tested with simulated responses.
+The [HTTPS report](docs/benchmarks/public-preview.json) covers two paid deliveries, owner-only live tracking, GPS and ETA changes, support using local tools, terminal stream closure and zero violations across 15 checks. The temporary tunnel has expired. The [health workflow](.github/workflows/public-health.yml) now targets Azure. The hosted AI adapter has been tested with simulated responses.
 
 ## Evaluator audit
 

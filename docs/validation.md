@@ -1,6 +1,44 @@
 # Verification record
 
-**Public API — [PENDING DEPLOYMENT]**. The earlier HTTPS preview used a temporary tunnel that has expired. The load, recovery and restart measurements below used synthetic data on loopback. Cloud capacity, continuous availability and the competition's own evaluation remain unverified.
+## Azure verification
+
+**25 December 2026** · [Live Swagger UI](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/docs) · [Sanitized results](benchmarks/azure-live.json)
+
+**API base URL** [https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com)
+
+Application [`b858260`](https://github.com/sidharth-shangonda/Tomato-Live/commit/b858260b50c403c63865b139f61fa215aecb505c) · [Verify backend passed](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51648513412) · Public API health passed on [manual](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51819355037) and [scheduled](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51814834302) runs.
+
+### Public HTTPS
+
+These requests originated outside the VM and went through the public DNS name and Caddy with TLS certificate validation enabled. The application and test clients used the frozen revision. The deployment adds a Compose override and a Caddy rewrite for the exact root path. The competition's private evaluator has separate tests.
+
+| Check | Observed result |
+|---|---|
+| Health, docs and access control | `/health/live`, `/health/ready`, `/docs` and `/docs/openapi.json` returned 200. Unauthenticated `/metrics` returned 401. TCP 80 and 443 were reachable. Ports 3000 and 5432 were unreachable. |
+| First attempt | The client timed out waiting for a premature pickup request. The cause is undetermined. A synthetic rider completed the outstanding order through the normal HTTPS flow before retry. |
+| [Evaluator](../simulator/evaluate.ts) | Two complete passes with 72 JSON requests each. Each seeded 100 riders, 10 restaurants and 200 customers, with two riders online. The first offer appeared at 335 ms before restart and 385 ms after. Both were present at 25 s. Replacements appeared at 30,774 ms and 30,790 ms. Each stale acceptance returned 409. |
+| Concurrency and payment | In each pass eight parallel accepts of the replacement produced one accepted assignment. A modified payment body returned 401. Five identical signed webhook posts produced one payment event and one payment, confirmed in PostgreSQL. |
+| [Smoke client](../simulator/smoke.ts) | A separate paid order reached `DELIVERED`. Tracking closed at the terminal frame. Support used `LOCAL_TOOLS` throughout. |
+| Independent `curl -N` stream | Elapsed from starting curl, retry directive `retry: 3000` and snapshot at 584 ms, location with changed ETA at 1,948 ms, pickup at 2,680 ms, delivery at 3,361 ms and clean exit at 3,364 ms. The client sent each update only after receiving the prior frame. |
+| Forwarded addresses | Sixteen invalid actor requests with different spoofed `X-Forwarded-For` values produced twelve 400s and four 429s. The same origin remained limited with another spoofed value while an independent origin received 400. The API trusts only Caddy's fixed IP. |
+| Restart | Readiness sampled over HTTPS returned `200 → 200 → 502 → 502 → 200`. The last sample was 4,471 ms after starting the SSH restart command. The database and TLS containers remained up. The evaluator then passed again. |
+| Database | All 15 checks from `npm run audit` inside the API container returned zero before and after restart. Six synthetic orders, including the interrupted one and both curl runs, finished with exactly one accepted assignment and payment each. The queue was empty. |
+
+After adding the root rewrite, `/`, `/docs`, both Swagger assets, the API contract and both health endpoints returned 200. Metrics still required authentication. A second `curl -N` run received the retry directive and snapshot at 509 ms, a new location and ETA at 1,946 ms, pickup at 2,646 ms and delivery at 3,392 ms. It closed at 3,394 ms. All 15 checks remained clean.
+
+### Isolated load on the Azure VM
+
+The `verify` container ran `npm run simulate -- --mode=moving --orders=200 --riders=100 --seconds=60`. The simulator launches a separate API and two workers on a temporary schema in `tomato_bench`. HTTP latency here excludes public DNS, TLS and internet transit.
+
+| Metric | Result |
+|---|---|
+| At 60 seconds | 200 orders, 198 assigned at least once, 177 delivered, 21 active and 2 held offers |
+| After 66.964 seconds | 200 delivered, zero errors, zero waiting or parked jobs |
+| API latency over 9,584 samples | p50 2.29 ms, p95 135.24 ms, p99 314.09 ms |
+| Dispatch latency | Ready to offer p95 75.47 ms, ready to acceptance p95 999.58 ms |
+| Safety and cleanup | Zero violations across 15 checks at both checkpoints. No scratch schema remained. |
+
+The following local measurements and the expired tunnel rehearsal describe separate environments. Neither establishes continuous availability or a guaranteed throughput for the public host.
 
 ## Local verification · 25 December 2026 IST
 

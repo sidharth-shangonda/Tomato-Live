@@ -18,15 +18,35 @@ flowchart LR
   A -. optional tool selection .-> L[Hosted model]
 ```
 
-## Hosting decision
+## Azure deployment
 
-**[PENDING DEPLOYMENT]**. Phase 2 awaits host confirmation. The following options reflect the December 2026 review. Recheck eligibility, quotas and the zero-cost estimate before provisioning.
+**25 December 2026** · [Live API docs](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/docs) · [Verification record](validation.md#azure-verification) · [Measurements](benchmarks/azure-live.json)
 
-**Recommended for the no-spend window through 31 January 2027** — one always-on Northflank Developer Sandbox service running the API and worker, plus one private PostGIS database. This fits the advertised resource counts. Northflank requires a verified payment method even on Sandbox. Proceed only with a verified free team, sufficient remaining quota and a zero-cost resource estimate. The account must stay on Sandbox. Free availability is best effort.
+**API base URL** [https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com)
 
-**24 December 2026.** The Developer Sandbox team and its empty `Default` project are set up in `europe-west` (London). The only other free location offered was US Central. Reuse this project. Both the service and database forms require verification before creation. There is no running workload or assigned API hostname yet.
+Application [`b858260`](https://github.com/sidharth-shangonda/Tomato-Live/commit/b858260b50c403c63865b139f61fa215aecb505c) · [Verify backend passed](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51648513412) · Public API health passed on [manual](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51819355037) and [scheduled](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51814834302) runs.
 
-If card verification is unavailable, the strongest alternative for an eligible full-time student is Azure for Students with its spending limit intact. It requires academic verification. Use the existing Compose deployment on a Linux VM only after confirming the remaining credit covers the VM, disk, public IP and bandwidth through January. The earlier paid Droplet proposal is outside the current budget.
+The evaluation VM runs Ubuntu 24.04 in Indonesia Central, zone 2, on a `Standard_B2als_v2` with two vCPUs, 4 GiB RAM, 2 GiB swap, a 32 GiB Standard SSD and a static Standard IPv4 address. The VM uses student credits, has no automatic shutdown schedule and has budget notifications enabled. A budget alert does not stop resource usage. Keep the student spending limit enabled and check remaining credit through the evaluation window.
+
+- The network security group admits public TCP 80 and 443. SSH uses public keys and a single operator IPv4 address. If that address changes, replace the old /32 before reconnecting. Keep password and root login disabled.
+- The [Azure override](../deploy/compose.azure.yaml) removes the API port binding and puts Caddy and the API on a separate ingress network. In the private VM environment set `TRUST_PROXY=172.28.0.10` for both Caddy's fixed address and Fastify's allowlist. The API also joins the default network for direct PostgreSQL access. The [Caddyfile](../deploy/Caddyfile) serves the existing Swagger UI at the exact root path and keeps `flush_interval -1` for streaming.
+- The VM runs PostgreSQL 17.5 with PostGIS 3.5.2, one API and two independent dispatch workers. The migration job exits successfully. With the default pool limits of 10 and 3, the API and workers together can use 19 sessions including one listener per process. Allow extra sessions for maintenance and verification.
+- The VM generated the private `.env.compose` with mode 600. Use `EVAL_ENABLED=true`, the mock payment secret, the assigned DNS hostname in `DOMAIN` and an empty `OPENAI_API_KEY`. Never publish a resolved Compose config or reuse this synthetic instance for real payments.
+- Long-running containers use `restart: unless-stopped`. Docker rotates JSON logs at 10 MiB and retains three files per container. The VM has synchronized time and unattended security updates enabled.
+- At 02:17 UTC daily, cron runs a private custom-format `pg_dump`, verifies the archive listing and retains seven daily dumps on the VM. The manual run passed. These backups share the VM's failure domain. No off-host backup or automatic failover is configured.
+
+Use the base Compose file and Azure override together. Run these read-only checks from the deployment checkout.
+
+```sh
+docker compose --env-file .env.compose -f compose.yaml -f deploy/compose.azure.yaml --profile https ps
+docker compose --env-file .env.compose -f compose.yaml -f deploy/compose.azure.yaml --profile https exec -T api npm run audit
+```
+
+The live run verified all three hooks twice, with replacement offers at 30.774 s and 30.790 s, zero violations across 15 checks and two transient 502 responses during the planned restart. Preserve the database and certificate volumes across releases. Never remove volumes when restarting or replacing containers.
+
+### Earlier hosting review
+
+Northflank Sandbox required card verification. Its empty project and the candidate templates below are separate from the live Azure deployment.
 
 | Option reviewed | Fit for this service |
 |---|---|
@@ -67,13 +87,15 @@ npm run smoke
 
 ### Availability through 31 January 2027
 
-Set the repository Actions variable `TOMATO_PUBLIC_URL` to the verified HTTPS origin, without any keys or path. Run [Public API health](../.github/workflows/public-health.yml) manually once. The scheduled job is disabled when the variable is empty. It checks liveness, readiness, OpenAPI and unauthorized rider access at minutes 13 and 43 of each hour in December and January. Scheduled network checks stop at 00:00 UTC on 1 February 2027, covering all of 31 January in India and UTC. Disable the workflow or remove the variable after judging.
+The repository variable `TOMATO_PUBLIC_URL` holds the HTTPS origin above without a trailing slash. The [public health workflow](../.github/workflows/public-health.yml) checks liveness, readiness, the OpenAPI contract and unauthorized rider access at minutes 13 and 43 of each hour in December and January. Only one scheduled run was recorded between 09:02 and 17:03 UTC on 25 December. It passed. The VM also runs the same read-only probe on a systemd timer at those minutes. Check `systemctl list-timers tomato-https.timer` and `journalctl -u tomato-https.service` on the VM. The on-host check cannot detect a complete VM outage.
 
-The probe retries a failed check once and exits unsuccessfully on a second failure. It performs no synthetic writes. Check GitHub Actions failures and provider events, verify quota and database free space regularly, and keep a private backup. [Standard GitHub-hosted runners are free for public repositories](https://docs.github.com/en/actions/concepts/billing-and-usage). [Scheduled runs can be delayed or dropped](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). A successful check establishes availability at the observation time only. The provider’s liveness checks handle restarts. The workflow neither provisions infrastructure nor guarantees future uptime.
+Scheduled network checks end at 00:00 UTC on 1 February 2027. After judging, review the deployment and preserve required backups before retiring resources. Deallocate the VM to stop compute usage. The managed disk and static public IP continue to consume credit until released.
+
+The probe retries a failed check once and exits unsuccessfully on a second failure. It performs no synthetic writes. Check GitHub Actions failures and provider events, verify quota and database free space regularly, and keep a private backup. [Standard GitHub-hosted runners are free for public repositories](https://docs.github.com/en/actions/concepts/billing-and-usage). [Scheduled runs can be delayed or dropped](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). A successful check establishes availability at the observation time only. Docker restarts exited processes. Investigate unhealthy processes that remain running. The workflow neither provisions infrastructure nor guarantees future uptime.
 
 ## Host an evaluation environment on an existing VM
 
-1. Use a Linux amd64 server with Docker Engine, Compose v2 and Node.js 22.16+ for the setup script. Point the chosen DNS name to that machine. Allow inbound TCP 80 and 443 and restrict administrative access. Keep PostgreSQL private.
+1. Use a Linux amd64 server with Docker Engine, the Docker Compose plugin and Node.js 22.16+ for the setup script. Point the chosen DNS name to that machine. Allow inbound TCP 80 and 443 and restrict administrative access. Keep PostgreSQL private.
 2. Clone the intended Git commit. Run `npm run setup:compose` in the checkout. Back up the generated `.env.compose` securely. The setup script leaves an existing file intact. Use a separate checkout and volume for each environment. Set `DOMAIN` to your DNS name without a scheme or path.
 3. Set `EVAL_ENABLED=true` and the published evaluation secret only on the synthetic instance. Leave `OPENAI_API_KEY` unset for local tool selection. Shell environment variables override Compose env files. Check the shell for unintended overrides before launching.
 4. Start the services and verify the public network path from outside the host. This example assumes `DOMAIN` is also exported in the current shell.
