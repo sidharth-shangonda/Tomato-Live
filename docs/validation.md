@@ -1,5 +1,19 @@
 # Verification record
 
+## Submission checks
+
+**27 December 2026 IST** · [Test logins](../README.md#test-logins) · [Architecture](../ARCHITECTURE.md) · [CI for `38b3d8e`](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51819800937)
+
+| Environment | Observation |
+|---|---|
+| Public Azure URL | Chrome in a fresh incognito profile rendered Swagger UI at the root, including Authorize, the actor hook, payments, support and tracking. Unauthenticated GETs to the root, docs, both Swagger assets, OpenAPI JSON, liveness and readiness returned 200. |
+| Public contract | `npm run probe` passed on the first attempt. The deployed OpenAPI JSON matched the parsed [repository contract](openapi.yaml). An unauthenticated rider inbox request returned 401. |
+| Local, isolated PostgreSQL 17.12 and PostGIS 3.5 | `npm run typecheck`, `npm test` and `npm run build` passed. Vitest reported **158 passed in 7 files**. `npm audit --audit-level=high` reported `found 0 vulnerabilities`. |
+| Local authenticated example | The OpenAPI `small` actor request returned 200. The new rider's JWT and ID returned 200 with `{"offers":[]}` from the rider inbox. |
+| Local HTTP evaluator and smoke client | The evaluator saw an offer at 421 ms and a replacement at 30,613 ms. Late acceptance returned 409. The run exercised eight concurrent accepts, five signed payment submissions, live location updates and terminal closure. Both clients completed delivery using `LOCAL_TOOLS`. All 15 database audit counts were zero. |
+
+The public recheck was read-only. The authenticated example and full order flows above used temporary local databases. The separate public end-to-end runs and isolated Azure VM load test are recorded below.
+
 ## Azure verification
 
 **25 December 2026** · [Live Swagger UI](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/docs) · [Sanitized results](benchmarks/azure-live.json)

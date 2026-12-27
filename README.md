@@ -1,14 +1,39 @@
-# Tomato Live
+# Tomato Live · Order dispatch and live tracking
 
 [![Verify backend](https://github.com/sidharth-shangonda/Tomato-Live/actions/workflows/ci.yml/badge.svg)](https://github.com/sidharth-shangonda/Tomato-Live/actions/workflows/ci.yml)
 
 **[Live API docs](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/docs) · [Readiness](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/health/ready) · [OpenAPI JSON](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/docs/openapi.json)**
 
-A delivery backend for one city. Restaurants mark paid orders ready, workers reserve the nearest rider with a free slot, and customers follow their own deliveries over Server-Sent Events. The API and worker use one PostgreSQL database with PostGIS.
+A TypeScript and Fastify backend for food delivery in one city. When a restaurant marks a paid order ready, a background worker offers it to the nearest eligible rider. PostgreSQL and PostGIS keep dispatch, rider capacity and order history consistent. Customers follow their own deliveries over Server-Sent Events (SSE).
 
-[API contract](docs/openapi.yaml) · [System architecture](docs/architecture.md) · [Technical defense sheet](docs/walkthrough.md) · [Evaluator walkthrough](docs/validation.md#evaluator-walkthrough) · [Verification and measurements](docs/validation.md) · [Operations and deployment](docs/operations.md) · [Implementation plan](PLAN.md)
+[Setup](#run-the-evaluator-locally) · [`.env.example`](.env.example) · [Test logins](#test-logins) · [Feature status](#feature-status) · [API contract](#contract-and-test-flow) · [AI usage log](#ai-usage-log) · [ARCHITECTURE.md](ARCHITECTURE.md)
 
-## Implementation progress
+## Start here
+
+1. Open the [public Azure deployment](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/). The home page serves Swagger UI. The API is the deliverable. [Readiness](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/health/ready) checks PostgreSQL, migrations and a recent worker heartbeat.
+2. Use the [test logins](#test-logins) for a quick authenticated request. For a full paid delivery, run the [local smoke test](#run-the-evaluator-locally). The evaluator also waits through a real 30-second offer timeout.
+3. Inspect the [system diagram](ARCHITECTURE.md#system-diagram), [data model](ARCHITECTURE.md#data-model) and [trade-offs](ARCHITECTURE.md#trade-offs). The [walkthrough](docs/walkthrough.md) links each concurrency decision to SQL and tests.
+
+**Recorded results.** [158 automated tests](docs/validation.md#submission-checks) passed. In the [local 100-rider run](docs/benchmarks/moving.json), workers assigned all 300 orders within 120 seconds and delivered all 300 by 126.698 seconds. The audit found zero duplicate assignments and zero capacity violations. A [separate simulation on the Azure VM](docs/validation.md#isolated-load-on-the-azure-vm) delivered 200 orders with 100 moving riders. It used an isolated database schema and local HTTP. [Public HTTPS checks](docs/validation.md#public-https) exercised the deployed endpoints separately.
+
+## Test logins
+
+The evaluator creates fresh JWTs. There are no shared usernames or passwords. Use synthetic data only. The actor hook requires `EVAL_ENABLED=true`, enabled on the evaluation deployment and by the local Compose setup.
+
+1. Open [Swagger UI](https://tomato-live-b858260.indonesiacentral.cloudapp.azure.com/docs), expand **POST /api/eval/actors**, select **Try it out**, choose the **small** request example and click **Execute**. Each call issues new actors.
+2. Copy the rider's `id` and `token` from the actual response. Under **Authorize → bearer**, paste just the token. Swagger adds the `Bearer` prefix. The example strings in the schema are placeholders.
+3. Call **GET /api/riders/{id}/offers** with that rider's ID. Expect HTTP 200 and `{"offers":[]}` for a newly created rider. Send a [location ping](#contract-and-test-flow) to make the rider eligible. Switch tokens when you switch roles.
+
+| Test role | Credential source | What to try |
+|---|---|---|
+| Customer | `customers[0].token` | Create an order using `restaurants[0].id`, read it, track it or ask about it. |
+| Restaurant | `restaurants[0].token` | Accept a paid order and mark it ready. |
+| Rider | `riders[0].token` | Send GPS, read and accept offers, confirm pickup and delivery. |
+| Admin | Local operator only, `npm run admin` after native setup | Issue a one-hour JWT to inspect orders or cancel before pickup. The public actor hook cannot issue admin tokens. |
+
+Customer, restaurant and rider [evaluation JWTs](src/auth/tokens.ts) last 24 hours. Keep them private. Outside Swagger, send `Authorization: Bearer <token>`. For a continuous tracking response use `curl -N` or the [streaming client](simulator/tracking.ts).
+
+## Feature status
 
 All seven mandatory backend areas, the three evaluation hooks and three bonus features are implemented. The [CI workflow](https://github.com/sidharth-shangonda/Tomato-Live/actions/workflows/ci.yml) checks the container build, protected monitoring, real PostGIS transactions, offer expiry, delivery, the moving-rider simulator and shorter load tests.
 
@@ -22,7 +47,11 @@ All seven mandatory backend areas, the three evaluation hooks and three bonus fe
 | M6 · Payments | Exact-byte HMAC verification, replay protection and a paid-order gate. | [Webhook](src/orders/payments.ts) · [Tests](tests/core.test.ts) |
 | M7 · Support | English and Hinglish intent recognition, two read-only tools, server-rendered facts and operational delay codes. | [Tools](src/support/) · [Selector tests](tests/support.test.ts) · [Ownership tests](tests/live.test.ts) |
 | Evaluation | Actor setup, rider offer polling and the signed payment webhook. | [OpenAPI](docs/openapi.yaml) · [End-to-end client](simulator/smoke.ts) |
-| Bonuses | Feasible two-order routes, faster queue retries in high demand and rate limits. | [Route planner](src/dispatch/route.ts) · [Buckets](src/auth/limit.ts) · [SQL](migrations/002_dispatch.sql) |
+| G1 · Race tests | Real PostGIS transactions exercise competing workers, the last free slot, late acceptance and concurrent retries. | [Dispatch races](tests/core.test.ts) · [HTTP races](tests/live.test.ts) |
+| G2 · Simulator | `npm run simulate` drives 200 orders and 100 moving riders. The [verification commands](#verify-the-backend) include the 300-order, 120-second case. | [Simulator](simulator/run.ts) · [200-order run](docs/benchmarks/standard.json) |
+| Bonus · Batching | After nearest-first assignment, plan a feasible route for two accepted orders on the same rider. | [Route planner](src/dispatch/route.ts) |
+| Bonus · Surge | Under local pressure, shorten the no-supply retry cap from 15 s to 3 s plus jitter. Rider ranking stays fixed. | [Dispatch SQL](migrations/002_dispatch.sql) |
+| Bonus · Rate limiting | Per-instance token buckets limit public hooks and authenticated actions. | [Buckets](src/auth/limit.ts) |
 | Operations | Docker, migrations, bounded database reads, protected metrics, local alerts, restore and crash recovery. | [Compose](compose.yaml) · [Monitor](src/monitor.ts) · [Runbook](docs/operations.md) |
 
 ## Public evaluation status
@@ -37,27 +66,11 @@ The public HTTPS evaluator passed before and after restarting the API and both w
 
 The first attempt timed out during a premature pickup request. A synthetic rider completed that order before the two successful runs. The [verification record](docs/validation.md#azure-verification) includes the timeout, a separate `curl -N` trace, the restart and an isolated 200-order VM simulation. See the [sanitized results](docs/benchmarks/azure-live.json) and [operating guide](docs/operations.md#azure-deployment) for monitoring through 31 January 2027. These are project checks, independent of the competition's private evaluator.
 
-### Earlier rehearsals
-
-**25 December 2026 IST · Local verification.** The [managed rehearsal](docs/benchmarks/managed-m7.json) exercised all three evaluation hooks, including a real 30-second timeout. The evaluator and a second smoke client across a restart completed two paid deliveries using `LOCAL_TOOLS`. The queue was empty and all 15 database checks returned zero violations. The [earlier GitHub Actions run for `796bf25`](https://github.com/sidharth-shangonda/Tomato-Live/actions/runs/51415412596) covered a previous revision on an ephemeral runner.
-
-**24 December 2026 · Sandbox preparation.** The [configuration templates](deploy/northflank/) cover a private PostgreSQL 17 database, runtime secrets and a single API container with a dispatch worker. In a [local rehearsal](docs/benchmarks/managed-small.json) with a 128 MiB V8 old-space limit, the server peaked at 105 MiB of resident memory. Both deliveries succeeded across a process restart, with all 15 database checks clean. Northflank's CPU limit, TLS and public streaming remain untested.
-
-**23 December 2026 · Local deployment rehearsal.** The [single-container entry point](src/managed.ts) ran all three evaluation hooks on loopback, then restarted the API and worker against the same database. A second client completed another delivery. The [restart report](docs/benchmarks/managed-restart.json) shows two paid deliveries, an empty dispatch queue and zero violations across 15 database checks.
-
-### Temporary public HTTPS test · 22 December 2026
-
-| Evaluation hook | Observed over public HTTPS |
-|---|---|
-| `POST /api/eval/actors` | Created 100 riders, 10 restaurants and 200 customers. The client verified IDs, tokens, capacities and exact response keys. |
-| `GET /api/riders/:id/offers` | First offer observed at 1.432 s, still present at 25 s. Replacement at 31.423 s. The expired acceptance returned 409. Eight parallel replacement accepts led to one assignment. |
-| `POST /api/payments/webhook` | A modified signed body returned 401. Five concurrent submissions of the correctly signed event succeeded without a duplicate payment effect. |
-
-The [HTTPS report](docs/benchmarks/public-preview.json) covers two paid deliveries, owner-only live tracking, GPS and ETA changes, support using local tools, terminal stream closure and zero violations across 15 checks. The temporary tunnel has expired. The [health workflow](.github/workflows/public-health.yml) now targets Azure. The hosted AI adapter has been tested with simulated responses.
+Earlier [managed-container tests](docs/benchmarks/managed-m7.json) and the [temporary HTTPS rehearsal](docs/validation.md#public-https-rehearsal) used separate environments. The active evaluation link is the Azure deployment above.
 
 ## Evaluator audit
 
-The local suite passed **158 tests in seven files** on 25 December 2026 IST. Typecheck and build passed. `npm audit --audit-level=high` reported `found 0 vulnerabilities`. The [M7 tests](tests/support.test.ts) use mocked provider calls, and the [managed tests](tests/operations.test.ts) cover startup with and without a key. An independent [HTTP client](simulator/evaluate.ts) exercises the published contract without database access, mocked requests or clock adjustments. These are project tests, separate from the competition’s private evaluator.
+The [27 December recheck](docs/validation.md#submission-checks) passed typechecking, the build and **158 tests in seven files**. `npm audit --audit-level=high` reported `found 0 vulnerabilities`. The [M7 tests](tests/support.test.ts) use mocked provider calls, and the [managed tests](tests/operations.test.ts) cover startup with and without a key. An independent [HTTP client](simulator/evaluate.ts) exercises the published contract without database access, mocked requests or clock adjustments. These are project tests, separate from the competition’s private evaluator.
 
 | What the review found | Fix and verification |
 |---|---|
@@ -74,44 +87,9 @@ Run `npm run evaluate` against a running, isolated evaluation instance after bui
 
 ## System architecture
 
-The main design decision is to commit the order, its capacity reservation and its next job in a single database transaction whenever they change together. The HTTP request that marks an order ready only records the transition and queues work. An independent worker performs the geographic search and reserves the slot.
+The [root architecture guide](ARCHITECTURE.md) covers the API, queue, tracking gateway, data model and trade-offs. PostgreSQL commits the `READY` transition and the next job together. A separate worker reserves a slot and schedules expiry. A rider needs a separate free slot for every outstanding offer or active order.
 
-```mermaid
-flowchart TB
-    U["Customer"] -->|Order and support| A
-    R["Restaurant"] -->|Order status| A
-    D["Rider"] -->|GPS and offer decisions| A
-    M["Mock payments"] -->|Signed bytes| A
-    subgraph API["Fastify API process"]
-        A["JWT, validation and rate limits"]
-        A --> O["Orders and payments"]
-        A --> G["Rider location and offers"]
-        A --> T["Tracking and ETA"]
-        A --> S["Support tools"]
-    end
-    O -->|State and due work| P
-    G -->|Fixes and decisions| P
-    S -->|Read owned facts| P
-    P -->|Notifications and snapshots| T
-    T -->|SSE| U
-    P[("PostgreSQL 17 + PostGIS")]
-    W["Independent dispatch workers"] -->|Claim, reserve, expire and repair| P
-    H["Optional monitor"] -->|Health and protected metrics| A
-    H -->|Alert and recovery records| J["Local logs"]
-    S -.->|Optional intent selection| L["Hosted model"]
-```
-
-| Responsibility | Mechanism | Design consequence |
-|---|---|---|
-| Queue durability | One `work` row per order, written alongside state changes | A crash before commit rolls back the claim. A committed job survives process restarts. |
-| Assignment safety | Order and rider locks, physical slots and three partial unique indexes | An outstanding offer consumes capacity. Replayed accepts cannot create a second assignment. |
-| Proximity | PostGIS `ST_DWithin`, exact distance, then rider ID | Equal distances have a deterministic winner. Workers recheck proximity and capacity after waiting for locks. |
-| Live visibility | PostgreSQL notifications, owner-scoped reads and a two-second repair poll | Reconnecting customers get current state. Stale positions lose their ETA after 15 seconds and disappear after 60. |
-| Support | Authenticated customer, ownership-checked order ID and two read-only tools | The server renders stored facts, calculated estimates and evidence-based delay codes. |
-
-**How support works.** With no key, `LOCAL_TOOLS` uses a local Naive Bayes classifier. Setting `OPENAI_API_KEY` as a runtime secret enables optional `MODEL_TOOLS` in both API and managed mode. Only fixed intent labels leave the service. No customer text, IDs, GPS or customer credentials enter the model request. The selector allows four in-flight requests per API with a 2,500 ms default deadline. Busy slots, timeout, HTTP 429 and invalid calls use the local result as `FALLBACK`. Ownership is checked before selection and again in SQL. A complaint about cold food after 40 minutes can select `explain_delay`, but the cause stays `UNKNOWN` without supporting records.
-
-**Bonus scope.** After nearest-first assignment, the [planner](src/dispatch/route.ts) can propose a feasible two-order route for the same rider. When a search finds no eligible rider, [surge handling](migrations/002_dispatch.sql) tightens the exponential retry cap from 15 s to 3 s plus jitter under pressure. The radius and rider ranking stay fixed. Rate limits use per-instance token buckets.
+The [assignment notes](docs/architecture.md) cover the two state machines, recovery, scaling and research decisions. The [operating guide](docs/operations.md) describes the Azure deployment, proxy and monitoring.
 
 ### From READY to delivery
 
@@ -145,13 +123,11 @@ sequenceDiagram
     end
 ```
 
-The [design notes](docs/architecture.md) explain the data model, race scenarios, scaling assumptions, research papers and next steps. The [operating guide](docs/operations.md) covers deployment and recovery.
-
 ## Measured behavior
 
 ### Load and recovery
 
-**50,000 of 50,000 paid orders were delivered** in the historical loopback endurance run. The client advanced pickup and delivery immediately after acceptance with zero simulated travel time. All 15 checks found zero violations at the midpoint and after completion. Cloud throughput, proxy latency and sustained public capacity remain unmeasured.
+**50,000 of 50,000 paid orders were delivered** in the historical loopback endurance run. The client advanced pickup and delivery immediately after acceptance with zero simulated travel time. All 15 checks found zero violations at the midpoint and after completion. This measures local processing throughput. The [Azure checks](docs/validation.md#azure-verification) cover a smaller workload. Sustained public capacity remains unmeasured.
 
 | Local check | Observed outcome |
 |---|---|
@@ -159,7 +135,7 @@ The [design notes](docs/architecture.md) explain the data model, race scenarios,
 | [300 concurrent customer streams](docs/benchmarks/streams.json) | 600 GPS and ETA updates, 24.86 ms p95 from ping request to frame. All 30 reconnects received fresh snapshots. All 300 deliveries closed their streams, leaving zero open. |
 | [Network interruption and database crash](docs/benchmarks/recovery.json) | Liveness stayed at 200. Readiness returned 503 on failure. The worker, API and both listeners recovered in 1.526 s after network restoration and 1.535 s through the database restart. Both paid orders were delivered once. |
 
-The [verification record](docs/validation.md) describes the workload, the connection ramp and the limits of the measurements. Repeat the checks on the final host before submitting the URL.
+The [verification record](docs/validation.md) describes the workload, the connection ramp and the limits of the measurements. Run bulk workloads only on an isolated test database.
 
 ### Moving riders, saturation and failures
 
@@ -192,11 +168,15 @@ docker compose --env-file .env.compose exec -T api npm run smoke
 
 Open [Swagger UI](http://127.0.0.1:3000/docs) or download [OpenAPI JSON](http://127.0.0.1:3000/docs/openapi.json). The smoke test creates synthetic actors and a paid order. It verifies the payment gate, dispatch, acceptance, GPS streaming, support, pickup, delivery and the terminal event. It leaves the synthetic receipt in the application database.
 
-The setup script generates private database, JWT and monitoring credentials in `.env.compose` once. It enables the public test actor hook and uses the published mock payment secret. Use synthetic data only. Set `PUBLIC_PORT` in that file if 3000 is occupied. Follow the [monitoring runbook](docs/operations.md#running-the-monitor) for local JSON alerts. Stop the stack with `docker compose --env-file .env.compose down`. The named data volume persists.
+The [setup script](scripts/setup.mjs) generates private database, JWT and monitoring credentials in the ignored `.env.compose` once. It enables the test actor hook and sets the public mock payment value. Use synthetic data only. Set `PUBLIC_PORT` in `.env.compose` if 3000 is occupied and adjust the local URLs accordingly.
+
+The [environment template](.env.example) lists the native settings and defaults. Keep both `.env` and `.env.compose` out of Git. Leave `OPENAI_API_KEY` empty for local support.
+
+Follow the [monitoring runbook](docs/operations.md#running-the-monitor) for local JSON alerts. Stop the stack with `docker compose --env-file .env.compose down`. The named data volume persists.
 
 ### Native installation
 
-Use Node.js 22.16+ and PostgreSQL 17 with PostGIS 3.5. Start from `.env.example` and use three separate databases. This example assumes your PostgreSQL administrator can create roles and databases. Run it once on a fresh development installation.
+Use Node.js 22.16+ on the 22.x line and PostgreSQL 17 with PostGIS 3.5. Start from [`.env.example`](.env.example) and use three separate databases. This example assumes your PostgreSQL administrator can create roles and databases. Run it once on a fresh development installation.
 
 ```sh
 createuser --pwprompt tomato
@@ -222,7 +202,7 @@ This builds TypeScript, checks migration digests, applies pending migrations and
 
 - Keep `TRUST_PROXY=false` until the host supplies exact trusted proxy IPs or CIDRs. Use a comma-separated allowlist. The API rejects `true` and hop counts such as `'1'`. Set this in the API container environment when using a proxy. The local Compose file leaves trust off.
 - Use a direct or session-mode PostgreSQL URL with PostGIS. Never use transaction-mode PgBouncer. Each API needs up to `DB_POOL_MAX` connections (default 10) plus one dedicated `LISTEN` session. Each worker needs `WORKER_POOL_MAX` (default 3) plus one listener.
-- The [Northflank template](deploy/northflank/api.json) sets 4 and 1 for one API and one worker, up to **7 runtime sessions** including both listeners. Check the host quota and leave room for administration, migrations and overlapping restarts.
+- The [Azure deployment](docs/operations.md#azure-deployment) runs one API and two workers. With the defaults, budget **19 runtime sessions** including three listeners. Leave room for administration, migrations and overlapping restarts.
 
 ## Contract and test flow
 
@@ -266,7 +246,9 @@ A key is scoped to its customer. Retrying an identical order returns the origina
 {"id":"event_id","type":"payment.succeeded","data":{"order_id":"<uuid>","amount":500}}
 ```
 
-Set `X-Signature` to `t=<unix seconds>,v1=<hex>`. The digest covers the ASCII timestamp, one literal dot and the original JSON bytes, including whitespace. Evaluation uses `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`. The server checks the signature and a ±300 second window before accepting JSON. An event ID is unique per provider. A second successful event ID cannot apply a second payment to the order.
+Set `X-Signature` to `t=<unix seconds>,v1=<hex>`. The digest covers the ASCII timestamp, one literal dot and the original JSON bytes, including whitespace. Evaluation uses `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`. The server checks the signature and a ±300-second window before accepting JSON. This published test value is only for the mock evaluator. An invalid signature or expired timestamp returns 401. An identical valid retry receives HTTP 200 with no second payment. Reusing an event ID with conflicting valid payment data returns 409. A distinct success event for an already paid order records an incident without applying another payment.
+
+For the 500-unit example, use a fresh `eventId`, the created `orderId` and the API origin as `base`. Load the mock signing value into the client environment. The [smoke test](simulator/smoke.ts) automates this exchange.
 
 ```js
 import { createHmac } from 'node:crypto'
@@ -280,7 +262,20 @@ await fetch(base + '/api/payments/webhook', {
 })
 ```
 
+### AI support at runtime
+
+`POST /api/support/ask` accepts an order ID and a question. The server checks ownership before selecting a tool and again when it reads the facts. English and Hinglish questions select one of two read-only tools. Answers are rendered in English.
+
+| Example question | Tool | Evidence |
+|---|---|---|
+| “Where is my order?” | `locate_order` | Current order phase, last fresh position and estimated arrival when available |
+| “Why is my order late?” | `explain_delay` | A reason code based on payment, timestamps, dispatch attempts, GPS freshness or the route plan. Without evidence the code is `UNKNOWN`. |
+
+The Azure deployment uses `LOCAL_TOOLS` with a local Naive Bayes classifier. An optional `OPENAI_API_KEY` enables `MODEL_TOOLS`. The provider receives fixed intent labels only. The API discards generated prose and accepts a single allowed tool call with empty arguments. If four provider requests are already in flight, the selector uses local `FALLBACK`. It does the same on timeout (2,500 ms by default), HTTP 429 or an invalid response. [Selector](src/support/intent.ts) · [Tools and delay classification](src/support/routes.ts)
+
 ## Verify the backend
+
+Run these from a native development checkout with the databases above. The default simulator uses 200 orders and 100 riders. The 300-order moving scenario admits orders over two minutes, then allows time for deliveries to finish.
 
 ```sh
 npm run typecheck
@@ -296,7 +291,16 @@ npm run streams -- --clients=300
 npm run audit
 ```
 
-With Docker use `docker compose --env-file .env.compose run --build --rm verify npm test` or replace `npm test` with a simulation command. Run `npm run audit` in the API container. `npm audit` separately checks dependency advisories. The [database recovery drill](docs/operations.md#recovery) uses a disposable PostgreSQL cluster and requires native PostgreSQL binaries with PostGIS.
+With the local Compose stack running, use the isolated verification container for tests and simulation. The final command audits the stack's application database.
+
+```sh
+docker compose --env-file .env.compose run --build --rm verify npm test
+docker compose --env-file .env.compose run --rm verify npm run simulate
+docker compose --env-file .env.compose run --rm verify npm run simulate -- --mode=moving --orders=300 --riders=100 --seconds=120
+docker compose --env-file .env.compose exec -T api npm run audit
+```
+
+`npm audit` separately checks dependency advisories. The [database recovery drill](docs/operations.md#recovery) uses a disposable PostgreSQL cluster and requires native PostgreSQL binaries with PostGIS.
 
 Tests and simulations start their own HTTP listeners. They require dedicated database names ending in `_test` and `_bench`, create a unique schema for each run and remove only that schema on normal exit. The simulator runs two worker processes, writes JSON under `reports/` and returns a failing exit code for unexpected errors, unpaid or unfinished work outside the scenario target, or invariant failures. [Read the measurements and limitations](docs/validation.md).
 
@@ -307,3 +311,15 @@ Tests and simulations start their own HTTP listeners. They require dedicated dat
 **What if the rider accepts late?** The database samples its clock after blocking reads. Acceptance requires a current offer, a fresh rider and a time strictly before the 30-second deadline. Expiry releases the slot, enqueues the order again and excludes the previous rider for 60 seconds. A late caller gets 409 even if the expiry worker is delayed.
 
 **How do GPS writes scale?** A conditional upsert retains a single current fix per rider and a bounded replay history. A GiST index narrows the radius search. One hundred riders pinging every five seconds average 20 updates per second with bursts of 100. The 60-second offline boundary is part of candidate selection. Notifications accelerate updates and polling recovers missed hints. [Tracking implementation](src/tracking/gateway.ts) · [Worker](src/worker.ts)
+
+## AI usage log
+
+ChatGPT and OpenAI Codex assisted with research, design, implementation, debugging, tests, deployment and documentation. This is a summary of the development work and the checks used to evaluate it. The [runtime support feature](#ai-support-at-runtime) is separate.
+
+| Stage | AI assistance | Decision and verification |
+|---|---|---|
+| Design | Compared spatial stores, queue designs and delivery-routing research. | Kept dispatch work in PostgreSQL so the order and job commit together. Preserved nearest-first selection and applied route planning after assignment. [Design notes](docs/architecture.md#what-the-research-changed) |
+| Backend implementation | Drafted TypeScript handlers, SQL transactions, migrations and worker logic. | Checked the final-slot race, geographic re-ranking, deadline after lock waits and duplicate acceptance with [real database tests](tests/core.test.ts). |
+| Audit and debugging | Examined payment retries, GPS replays and empty rider requests through a proxy. | Kept raw-byte signature checks. Limited empty-body handling to rider decisions. Verified [regressions](tests/evaluator.test.ts) and [public HTTP behavior](docs/validation.md#public-https). |
+| Support | Expanded English and Hinglish intent examples and exercised prompt injection and provider errors. | Restricted tools to owner-scoped reads and rendered responses from database facts. [Provider tests](tests/support.test.ts) use mocks. The public service runs without a hosted model key. |
+| Testing and release | Built simulator workloads, helped configure Azure and Caddy, and drafted the walkthrough and submission documentation. | Compared claims with [recorded runs](docs/validation.md). Separated loopback, isolated VM and public HTTPS results. [Implementation history](PLAN.md) |

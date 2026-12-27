@@ -1,6 +1,6 @@
 # Tomato Live delivery plan
 
-The [README](README.md) tracks feature coverage, the [architecture guide](docs/architecture.md) explains the design, and the [validation record](docs/validation.md) separates measured results from deployment targets.
+The [README](README.md) tracks feature coverage, the [architecture guide](ARCHITECTURE.md) explains the design, and the [validation record](docs/validation.md) separates measured results from deployment targets.
 
 ## Implemented milestones
 
@@ -17,14 +17,15 @@ The [README](README.md) tracks feature coverage, the [architecture guide](docs/a
 | 9 · Load and failures | Whole-order HTTP workload, 300 tracking streams, a TCP interruption and an immediate PostgreSQL shutdown in a disposable cluster | [Endurance](simulator/endurance.ts) · [Streams](simulator/streams.ts) · [Recovery](simulator/recovery.ts) |
 | 10 · Operations | Database read deadlines, reconnect probes, instance stream cap, health and metrics sampling, local alerts and recovery records | [Implementation](https://github.com/sidharth-shangonda/Tomato-Live/commit/28039c0) · [Alert guide](docs/operations.md#running-the-monitor) |
 | 11 · Public HTTPS rehearsal | Tested the managed entry point, three evaluation hooks, tracking and delivery through a temporary tunnel. Fixed empty chunked accept and decline requests. | [Implementation](https://github.com/sidharth-shangonda/Tomato-Live/commit/468e18c) · [Report](docs/benchmarks/public-preview.json) |
+| 12 · Backend hardening | Proxy trust, SSE recovery, configurable database pools and owner-scoped support with English and Hinglish intent selection | [Implementation](https://github.com/sidharth-shangonda/Tomato-Live/commit/b858260) · [Walkthrough](docs/walkthrough.md) |
+| 13 · Azure deployment | HTTPS through Caddy, two workers, public hook and restart checks, isolated 200-order simulation | [Deployment](https://github.com/sidharth-shangonda/Tomato-Live/commit/38b3d8e) · [Azure results](docs/validation.md#azure-verification) |
+| 14 · Submission checks | Incognito Swagger UI, contract parity, test credentials, full local suite and database audit | [Verification record](docs/validation.md#submission-checks) · [AI usage log](README.md#ai-usage-log) |
 
-## Before public evaluation
+## During public evaluation
 
-1. **Keep the deployment free.** Authorize a [verified free host](docs/operations.md#hosting-decision), check remaining quota and use independent synthetic credentials. Leave paid upgrades disabled.
-2. **Verify the release on the host.** Start the Compose services, check TLS, test SSE over the public proxy and run a synthetic order. Run load tests on a separate staging database and record host CPU, memory and queue age.
-3. **Check recovery and monitoring.** Set `TOMATO_PUBLIC_URL` after successful verification. Run the external health workflow, confirm backup and recovery arrangements, and record the deployed commit and public URL. Maintain the host through 31 January 2027.
-4. **Decide whether to enable hosted inference.** The local model works without paid inference. If a hosted model is enabled, test it with synthetic questions, provider timeouts and a defined spend limit.
-5. **Keep the deployment isolated.** Preserve the exact evaluation hook and mock secret throughout the authorized evaluation period. Disable test actor creation before any reuse outside that environment.
+1. Keep the [Azure host](docs/operations.md#azure-deployment) available through 31 January 2027. Check student credit, VM capacity, backup completion and [external health checks](.github/workflows/public-health.yml). Keep the spending limit enabled.
+2. Keep the synthetic actor hook and mock signing value available for evaluation. Use `LOCAL_TOOLS` without a hosted inference key. Disable the hook and replace evaluation credentials before any reuse.
+3. Run load tests against isolated databases. Recheck readiness, authenticated streaming and the database audit after any service change.
 
 ## Growth criteria
 

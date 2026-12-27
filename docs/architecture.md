@@ -1,6 +1,6 @@
 # How Tomato Live makes an assignment
 
-[System overview](../README.md#system-architecture) · [Validation](validation.md) · [Operations](operations.md)
+[System diagram and trade-offs](../ARCHITECTURE.md) · [Validation](validation.md) · [Operations](operations.md)
 
 ## Safety comes first
 
@@ -8,32 +8,11 @@ A rider with two slots can hold at most two simultaneous offers or orders, inclu
 
 A single TypeScript codebase produces two independently runnable processes. Fastify handles commands, reads, authentication and SSE. A worker claims due jobs, looks for riders, expires offers, repairs missing jobs and records its heartbeat. PostgreSQL owns identity, payments, order state, the queue and capacity. This keeps the transaction boundary within one database. PostGIS adds indexed geographic queries. A separate queue broker would introduce another write that would have to survive a crash between the order commit and publication.
 
-The [free hosting profile](operations.md#hosting-decision) uses the same API and worker in one Node.js container with separate pools and notification sessions. It saves a service allocation and shares a failure domain. Restarting that container pauses both HTTP handling and dispatch until startup succeeds. Durable jobs and reservations stay in the private PostgreSQL database. The Compose profile still runs independent worker processes.
+The [Azure deployment](operations.md#azure-deployment) uses one API and two separate dispatch workers behind Caddy on one VM. The alternative [single-container profile](../src/managed.ts) runs the same API and worker in one Node.js container with separate pools and notification sessions. It saves a service allocation and shares a failure domain. Restarting that container pauses both HTTP handling and dispatch until startup succeeds. Durable jobs and reservations stay in the private PostgreSQL database. The Compose profile still runs independent worker processes.
 
 ### Logical data model
 
-```mermaid
-erDiagram
-    ACTORS ||--o{ ORDERS : places
-    ACTORS ||--o| RESTAURANTS : represents
-    ACTORS ||--o| RIDERS : represents
-    RESTAURANTS ||--o{ ORDERS : prepares
-    ORDERS ||--|| CREATION_KEYS : deduplicates
-    ORDERS ||--o{ PAYMENT_EVENTS : receives
-    ORDERS ||--o| PAYMENTS : settles
-    ORDERS ||--|{ TIMELINE : records
-    ORDERS ||--o| WORK : schedules
-    ORDERS ||--o{ ATTEMPTS : searches
-    ORDERS ||--o{ OFFERS : retries
-    RIDERS ||--o| FIXES : reports
-    RIDERS ||--|{ SLOTS : carries
-    RIDERS ||--o{ OFFERS : receives
-    SLOTS o|--o{ OFFERS : reserves
-    RIDERS ||--o| ROUTE_PLANS : follows
-    ORDERS ||--o{ INCIDENTS : flags
-```
-
-These are logical relationships. Released offers retain `original_slot` for historical checks and clear `slot_no` to return capacity. The foreign key to `slots` applies whenever the live slot is present. The [schema](../migrations/001_schema.sql) and [assignment indexes](../migrations/005_assignment_safety.sql) are authoritative.
+See the [entity relationships, keys and assignment constraints](../ARCHITECTURE.md#data-model) in the root architecture guide.
 
 ### Two coupled state machines
 
